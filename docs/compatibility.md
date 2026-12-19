@@ -164,7 +164,7 @@ another format version, and the error names the program that wrote it.
 | PostgreSQL | 14 to 19. Older servers are refused at startup. |
 | PostGIS | 3.7 is what CI runs against. Earlier 3.x releases are not tested. |
 | pgvector | Best effort. CI installs it when the image's package source has it and skips its tests otherwise. Operators added in pgvector 0.7 (`l1` distance, bit distances) need 0.7 or later. |
-| Operating systems | Release binaries for Linux (amd64, arm64), macOS (amd64, arm64) and Windows (amd64); the container image is Linux amd64 and arm64. CI runs on Linux amd64 only. |
+| Operating systems | Release binaries for Linux (amd64, arm64), macOS (amd64, arm64) and Windows (amd64); the container image is Linux amd64 and arm64. Prebuilt amd64 binaries and images are compiled with `GOAMD64=v3` (x86-64-v3: AVX2/BMI2/FMA, Intel Haswell / AMD Excavator or newer); older x86-64 hosts can build from source with `GOAMD64=v1`. CI runs on Linux amd64 only. |
 | Go | The version in `go.mod`, for building from source. |
 
 Every PostgreSQL major from 14 to 19 runs the end-to-end suite on pushes to `main`, on a `postgis/postgis:<major>-3.7` image; pull requests run 14 and 19.

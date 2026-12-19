@@ -2,8 +2,12 @@
 
 ## Docker image
 
-The root `Dockerfile` is a multi-stage build producing a static binary on
-distroless (`nonroot`), entrypoint `pdbq`, default command `serve`:
+The root `Dockerfile` is a multi-stage build (`golang:1.27-alpine` →
+`gcr.io/distroless/static-debian12:nonroot`) producing a static binary,
+entrypoint `pdbq`, default command `serve`. On `amd64`, both the image and
+release archives are compiled with `GOAMD64=v3` (x86-64-v3: Intel Haswell /
+AMD Excavator or newer); pass `--build-arg GOAMD64=v1` when building for older
+x86-64 hardware:
 
 ```console
 $ make docker-build
@@ -163,6 +167,39 @@ Run a rate limiter in front of pdbq in production:
 Key by client IP at minimum; if you terminate JWTs at a gateway, keying by
 the authenticated subject gives fairer budgets than IP alone.
 
+
+## Performance tuning
+
+- **`GOMAXPROCS` and container CPU limits.** In containers with a cgroup CPU
+  quota (Kubernetes `limits.cpu`, Docker `--cpus`), Go 1.25+ sets `GOMAXPROCS`
+  to match the quota automatically. On high-core bare-metal hosts or containers
+  without a CPU limit, running with an unconstrained `GOMAXPROCS` (for example
+  32+ threads for a database-bound API) wastes CPU on Go scheduler spinning and
+  can reduce throughput; set `GOMAXPROCS` to match the concurrency budget you
+  want the process to occupy (typically 2–8 per instance, scaling horizontally).
+- **CPU architecture (`GOAMD64`).** Prebuilt `amd64` release binaries and
+  container images target `GOAMD64=v3` (AVX2, BMI1/2, FMA, LZCNT — 2013+
+  x86-64 CPUs). Override with `make build GOAMD64=v1` or
+  `docker build --build-arg GOAMD64=v1` when targeting older x86-64 hardware.
+- **Profile-Guided Optimization (PGO).** If your deployment is CPU-bound on
+  GraphQL compilation, introspection or response compression, you can rebuild
+  `pdbq` with a CPU profile captured from your own steady-state traffic:
+  1. Embed `pdbq.New(cfg).Serve(ctx)` with `net/http/pprof` bound to a private
+     loopback port (the stock binary intentionally omits `/debug/pprof`).
+  2. Warm up the instance under representative traffic and realistic
+     `GOMAXPROCS`, then capture a steady-state profile (`curl -o default.pgo
+     'http://127.0.0.1:<pprof-port>/debug/pprof/profile?seconds=30'`). Avoid
+     capturing startup introspection or cold-cache noise.
+  3. Rebuild with `-pgo=default.pgo` (or place `default.pgo` in `cmd/pdbq/` so
+     `go build` picks it up automatically):
+     ```console
+     $ CGO_ENABLED=0 GOAMD64=v3 go build -trimpath -pgo=default.pgo \
+         -ldflags="-s -w" -o bin/pdbq ./cmd/pdbq
+     ```
+  Do **not** combine `-pgo` with `-gcflags=all=-l=4`: stacking aggressive global
+  inlining on top of PGO's hot-path budget causes over-inlining and regresses
+  throughput. Always benchmark the PGO binary against a baseline build on your
+  target workload.
 
 ## Releasing
 

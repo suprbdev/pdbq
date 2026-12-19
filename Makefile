@@ -1,4 +1,5 @@
 GO      ?= go
+GOAMD64 ?= v3
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 IMAGE   ?= suprbdev/pdbq
 
@@ -10,7 +11,7 @@ help: ## Show this help
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
 build: ## Build the pdbq binary into bin/
-	$(GO) build -trimpath -ldflags="-s -w -X main.version=$(VERSION)" -o bin/pdbq ./cmd/pdbq
+	CGO_ENABLED=0 GOAMD64=$(GOAMD64) $(GO) build -trimpath -ldflags="-s -w -X main.version=$(VERSION)" -o bin/pdbq ./cmd/pdbq
 
 dev: ## Full local stack (Postgres + pdbq in watch mode)
 	docker compose up --build
