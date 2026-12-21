@@ -6,13 +6,13 @@ LIMIT 1
 -- args: [1]
 
 -- field: allUsers
-SELECT json_build_object('nodes', coalesce(json_agg(__s_2.ndata ORDER BY __s_2.__rn ASC) FILTER (WHERE __s_2.__rn <= $1), '[]'::json)) AS data
+SELECT json_build_object('nodes', coalesce(json_agg(__s_2.ndata ORDER BY __s_2.__rn ASC), '[]'::json)) AS data
 FROM (
   SELECT '{}'::json AS ndata, row_number() OVER (ORDER BY __t_1."id" ASC) AS __rn
   FROM "public"."users" AS __t_1
   ORDER BY __t_1."id" ASC
-  LIMIT 2
+  LIMIT 1
 ) AS __s_2
 GROUP BY ()
--- args: [1]
+-- args: null
 

@@ -1,0 +1,14 @@
+{
+  guarded: allUsers(first: 2, offset: 4) {
+    nodes { email postsByAuthorId(first: 1) { nodes { title } } }
+    pageInfo { hasNextPage }
+  }
+  toOne: allPosts(first: 2) {
+    nodes { title userByAuthorId { email } }
+    pageInfo { hasNextPage }
+  }
+  backward: allPosts(last: 2) {
+    edges { cursor node { excerpt(maxChars: 10) } }
+    pageInfo { hasNextPage hasPreviousPage startCursor }
+  }
+}

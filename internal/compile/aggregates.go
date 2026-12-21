@@ -22,6 +22,12 @@ func (s *stmt) connectionAggregate(src rowSource, conn, f *ast.Field, meta *sche
 		return "", errDepth(s.maxDepth)
 	}
 	alias := s.alias("a")
+	if src.call != "" {
+		if s.repeating == nil {
+			s.repeating = map[string]bool{}
+		}
+		s.repeating[alias] = true
+	}
 	where, err := s.whereClause(src.table, conn, alias, strings.ReplaceAll(extraCond, "%%ALIAS%%", alias))
 	if err != nil {
 		return "", err
@@ -67,7 +73,10 @@ func (s *stmt) groupedAggregates(src rowSource, f *ast.Field, alias, where strin
 		}
 		key := "__k" + strconv.Itoa(i+1)
 		exprs[i] = expr
-		keys[i] = "min((" + s.groupKeyText(expr, gb.Column) + `) COLLATE "C")`
+		keys[i] = s.groupKeyText(expr, gb.Column)
+		if !s.identicalIfEqual(gb.Column) {
+			keys[i] = "min((" + keys[i] + `) COLLATE "C")`
+		}
 		cols[i] = expr + " AS " + key
 		inOrder[i] = key
 		order[i] = g + "." + key
@@ -93,13 +102,32 @@ func (s *stmt) groupedAggregates(src rowSource, f *ast.Field, alias, where strin
 		g, strings.Join(order, ", "), indent(inner), g), nil
 }
 
+// identicalTypes are the built-in types whose equal values are identical, so
+// that a group has one key text whichever of its rows renders it.
+var identicalTypes = map[string]bool{
+	"bool": true, "int2": true, "int4": true, "int8": true, "oid": true, "uuid": true, "bytea": true,
+	"text": true, "varchar": true, "name": true, "char": true,
+	"date": true, "time": true, "timestamp": true, "timestamptz": true,
+}
+
+// identicalIfEqual reports whether equal values of c (or of its elements) are
+// known to be identical. They are not in a citext column (case variants), a
+// numeric one (1.0 and 1.00), a float one (0 and -0) or one with a
+// nondeterministic collation, for example.
+func (s *stmt) identicalIfEqual(c *introspect.Column) bool {
+	name := strings.TrimPrefix(c.PGType, "_")
+	if identicalTypes[name] {
+		return !c.NondeterministicCollation
+	}
+	return s.c.Built.Catalog.Enum(schema.ValueType(c)) != nil
+}
+
 // groupKeyText renders one row's group key as text, like the column's own
 // output: scalars by their JSON string or number text, json/jsonb values
 // (and arrays) as JSON text, so a JSON null, a JSON string "1" and a number
-// 1 stay distinct from each other and from SQL NULL. The caller takes the
-// group's min under the C collation: values that compare equal without
-// being identical (citext case variants, numeric scales, nondeterministic
-// collations) then yield the same representative on every run.
+// 1 stay distinct from each other and from SQL NULL. Unless equal values are
+// identical (identicalIfEqual), the caller takes the group's min under the C
+// collation, so the group yields the same representative on every run.
 func (s *stmt) groupKeyText(expr string, c *introspect.Column) string {
 	if c.IsArray {
 		if mapped, ok := s.enumArrayJSON(expr, c); ok {
@@ -136,6 +164,8 @@ func (s *stmt) aggregatesJSON(f *ast.Field, alias, keys string) (string, error) 
 			return "", fmt.Errorf("compile: no metadata for %s.%s", typeName, sub.Name)
 		}
 		switch meta.Kind {
+		case schema.KindAggregateValue:
+			pairs = append(pairs, key, s.exprJSON(s.aggregateExpr(meta.Aggregate, alias), meta.Aggregate.ResultColumn()))
 		case schema.KindAggregateKeys:
 			pairs = append(pairs, key, keys)
 		case schema.KindAggregateGroup:
@@ -151,7 +181,7 @@ func (s *stmt) aggregatesJSON(f *ast.Field, alias, keys string) (string, error) 
 				if vm == nil || vm.Kind != schema.KindAggregateValue || vm.Aggregate == nil {
 					return "", fmt.Errorf("compile: no metadata for %s.%s", groupType, vf.Name)
 				}
-				expr := aggregateExpr(vm.Aggregate, alias)
+				expr := s.aggregateExpr(vm.Aggregate, alias)
 				value, ok := s.contribJSON(expr, vm.Aggregate.ResultColumn(), vf.SelectionSet)
 				if !ok {
 					value = s.exprJSON(expr, vm.Aggregate.ResultColumn())
@@ -167,10 +197,13 @@ func (s *stmt) aggregatesJSON(f *ast.Field, alias, keys string) (string, error) 
 }
 
 // aggregateExpr renders the aggregate a over the rows at alias.
-func aggregateExpr(a *schema.Aggregate, alias string) string {
+func (s *stmt) aggregateExpr(a *schema.Aggregate, alias string) string {
 	ref := ""
 	if a.Column != nil {
 		ref = alias + "." + quoteIdent(a.Column.Name)
+	}
+	if a.UniqueSQL != nil && !s.repeating[alias] {
+		return a.UniqueSQL(ref)
 	}
 	return a.SQL(ref)
 }
@@ -252,7 +285,7 @@ func (s *stmt) aggregateGroupConds(groupType string, v any, alias string) ([]str
 		if a == nil {
 			return nil, fmt.Errorf("compile: aggregate filter field %s.%s has no binding", groupType, key)
 		}
-		cond, err := s.refOps(a.ResultColumn(), aggregateExpr(a, alias), m[key])
+		cond, err := s.refOps(a.ResultColumn(), s.aggregateExpr(a, alias), m[key])
 		if err != nil {
 			return nil, err
 		}

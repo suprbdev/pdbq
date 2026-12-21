@@ -259,6 +259,11 @@ type Aggregate struct {
 	// nil). It must not embed user input: the compiled SQL text stays a pure
 	// function of the query shape.
 	SQL func(ref string) string
+	// UniqueSQL, when set, renders the same aggregate more cheaply over rows
+	// that are each a different row of the table, relying on the column's
+	// values being distinct (introspect.Column.Unique). Rows a function
+	// returns may repeat and need SQL.
+	UniqueSQL func(ref string) string
 	// ResultType is the pg_catalog type name of the aggregate's result; it
 	// drives the JSON encoding of the value and the coercion of filter
 	// operands compared against it.

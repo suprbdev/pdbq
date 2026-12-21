@@ -4,7 +4,8 @@
     aggregates {
       __typename
       sum { id authorId }
-      distinctCount { title }
+      count
+      distinctCount { id title }
       average { id }
       max { id }
       stddevSample { id }

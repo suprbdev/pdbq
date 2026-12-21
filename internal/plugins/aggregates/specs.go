@@ -46,10 +46,14 @@ func (sp spec) bind(c *introspect.Column, eq bool, cost int) *schema.Aggregate {
 		rt = "numeric"
 		render = func(ref string) string { return "(" + sp.sql(ref, c) + ")::numeric" }
 	}
-	return &schema.Aggregate{Spec: sp.id, Column: c, SQL: render, ResultType: rt, Cost: cost}
+	a := &schema.Aggregate{Spec: sp.id, Column: c, SQL: render, ResultType: rt, Cost: cost}
+	if sp.id == "distinctCount" && c.Unique {
+		a.UniqueSQL = func(ref string) string { return "count(" + ref + ")" }
+	}
+	return a
 }
 
-// countAggregate counts the related rows (<REL>__COUNT_* ordering).
+// countAggregate counts the rows (the count field, <REL>__COUNT_* ordering).
 func countAggregate(cost int) *schema.Aggregate {
 	return &schema.Aggregate{
 		Spec:       "count",

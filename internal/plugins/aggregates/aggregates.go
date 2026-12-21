@@ -4,7 +4,8 @@
 //   - aggregates: every <Type>Connection gains an aggregates field of type
 //     <Type>Aggregates, whose groups (sum, distinctCount, min, max, average,
 //     stddevSample, stddevPopulation, varianceSample, variancePopulation)
-//     hold one field per suitable column (<Type>SumAggregates { id: BigInt! }).
+//     hold one field per suitable column (<Type>SumAggregates { id: BigInt! }),
+//     next to count, the number of rows (a pdbq extension).
 //     The aggregates run over the connection's filtered row set (filter,
 //     condition, parent relation) and ignore pagination, like totalCount.
 //   - grouped aggregates: groupedAggregates(groupBy: [<TYPE>_GROUP_BY!]!,
@@ -43,6 +44,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	coreinflect "github.com/suprbdev/pdbcore/inflect"
@@ -332,6 +334,14 @@ func (r *build) addTable(t *introspect.Table, beh behavior) *surface {
 	}
 	if len(container.Fields) == 1 {
 		return nil
+	}
+	if container.Field("count") == nil {
+		container.Fields = slices.Insert(container.Fields, 1, &schema.Field{
+			Name:        "count",
+			Type:        "BigInt!",
+			Description: "The number of rows aggregated.",
+			Meta:        &schema.FieldMeta{Kind: schema.KindAggregateValue, Table: t, Aggregate: countAggregate(r.scanCost)},
+		})
 	}
 	b.Objects[aggType] = container
 	conn.AddField(&schema.Field{

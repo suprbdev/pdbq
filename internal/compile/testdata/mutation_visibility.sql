@@ -15,20 +15,20 @@ LEFT JOIN LATERAL (
   FROM "public"."users" AS __t_2
   LEFT JOIN LATERAL (
     SELECT json_build_object('totalCount', (SELECT count(*) FROM __vis AS __c_5
-    WHERE __c_5."author_id" = __t_2."id" AND __c_5."title" LIKE $5)::int, 'nodes', coalesce(json_agg(__s_4.ndata ORDER BY __s_4.__rn ASC) FILTER (WHERE __s_4.__rn <= $4), '[]'::json)) AS data
+    WHERE __c_5."author_id" = __t_2."id" AND __c_5."title" LIKE $4)::int, 'nodes', coalesce(json_agg(__s_4.ndata ORDER BY __s_4.__rn ASC), '[]'::json)) AS data
     FROM (
       SELECT json_build_object('title', __t_3."title") AS ndata, row_number() OVER (ORDER BY __t_3."id" ASC) AS __rn
       FROM __vis AS __t_3
       WHERE __t_3."author_id" = __t_2."id" AND __t_3."title" LIKE $3
       ORDER BY __t_3."id" ASC
-      LIMIT 101
+      LIMIT 100
     ) AS __s_4
     GROUP BY ()
   ) AS __l_6 ON true
   WHERE __t_2."id" = __t_1."author_id"
   LIMIT 1
 ) AS __l_7 ON true
--- args: [1,"New","N%",100,"N%"]
+-- args: [1,"New","N%","N%"]
 
 -- field: createComment
 WITH __mut AS (
@@ -53,7 +53,7 @@ LEFT JOIN LATERAL (
       FROM __vis AS __t_3
       WHERE __t_3."parent_id" = __t_2."id"
       ORDER BY __t_3."id" ASC
-      LIMIT 101
+      LIMIT 100
     ) AS __s_4
     GROUP BY ()
   ) AS __l_6 ON true
@@ -79,20 +79,20 @@ LEFT JOIN LATERAL (
   SELECT json_build_object('postsByAuthorId', __l_5.data) AS data
   FROM "public"."users" AS __t_2
   LEFT JOIN LATERAL (
-    SELECT json_build_object('nodes', coalesce(json_agg(__s_4.ndata ORDER BY __s_4.__rn ASC) FILTER (WHERE __s_4.__rn <= $3), '[]'::json)) AS data
+    SELECT json_build_object('nodes', coalesce(json_agg(__s_4.ndata ORDER BY __s_4.__rn ASC), '[]'::json)) AS data
     FROM (
       SELECT json_build_object('id', __t_3."id", 'title', __t_3."title") AS ndata, row_number() OVER (ORDER BY __t_3."title" ASC, __t_3."id" ASC) AS __rn
       FROM __vis AS __t_3
       WHERE __t_3."author_id" = __t_2."id"
       ORDER BY __t_3."title" ASC, __t_3."id" ASC
-      LIMIT 101
+      LIMIT 100
     ) AS __s_4
     GROUP BY ()
   ) AS __l_5 ON true
   WHERE __t_2."id" = __t_1."author_id"
   LIMIT 1
 ) AS __l_6 ON true
--- args: ["Renamed",1,100]
+-- args: ["Renamed",1]
 
 -- field: updateUserByEmail
 WITH __mut AS (
@@ -108,7 +108,7 @@ __vis AS NOT MATERIALIZED (
 SELECT json_build_object('user', json_build_object('email', __t_1."email", 'postsByAuthorId', __l_6.data)) AS data
 FROM __mut AS __t_1
 LEFT JOIN LATERAL (
-  SELECT json_build_object('nodes', coalesce(json_agg(__s_5.ndata ORDER BY __s_5.__rn ASC) FILTER (WHERE __s_5.__rn <= $3), '[]'::json)) AS data
+  SELECT json_build_object('nodes', coalesce(json_agg(__s_5.ndata ORDER BY __s_5.__rn ASC), '[]'::json)) AS data
   FROM (
     SELECT json_build_object('userByAuthorId', __l_4.data) AS ndata, __t_2.__rn
     FROM (
@@ -116,7 +116,7 @@ LEFT JOIN LATERAL (
       FROM "public"."posts" AS __t_2
       WHERE __t_2."author_id" = __t_1."id"
       ORDER BY __t_2."id" ASC
-      LIMIT 101
+      LIMIT 100
     ) AS __t_2
     LEFT JOIN LATERAL (
       SELECT json_build_object('email', __t_3."email") AS data
@@ -127,7 +127,7 @@ LEFT JOIN LATERAL (
   ) AS __s_5
   GROUP BY ()
 ) AS __l_6 ON true
--- args: ["z@b.c","a@b.c",100]
+-- args: ["z@b.c","a@b.c"]
 
 -- field: upsertUserByEmail
 WITH __mut AS (
@@ -144,7 +144,7 @@ __vis AS NOT MATERIALIZED (
 SELECT json_build_object('user', json_build_object('email', __t_1."email", 'postsByAuthorId', __l_6.data)) AS data
 FROM __mut AS __t_1
 LEFT JOIN LATERAL (
-  SELECT json_build_object('nodes', coalesce(json_agg(__s_5.ndata ORDER BY __s_5.__rn ASC) FILTER (WHERE __s_5.__rn <= $3), '[]'::json)) AS data
+  SELECT json_build_object('nodes', coalesce(json_agg(__s_5.ndata ORDER BY __s_5.__rn ASC), '[]'::json)) AS data
   FROM (
     SELECT json_build_object('userByAuthorId', __l_4.data) AS ndata, __t_2.__rn
     FROM (
@@ -152,7 +152,7 @@ LEFT JOIN LATERAL (
       FROM "public"."posts" AS __t_2
       WHERE __t_2."author_id" = __t_1."id"
       ORDER BY __t_2."id" ASC
-      LIMIT 101
+      LIMIT 100
     ) AS __t_2
     LEFT JOIN LATERAL (
       SELECT json_build_object('fullName', __t_3."full_name") AS data
@@ -163,7 +163,7 @@ LEFT JOIN LATERAL (
   ) AS __s_5
   GROUP BY ()
 ) AS __l_6 ON true
--- args: ["a@b.c","Ada",100]
+-- args: ["a@b.c","Ada"]
 
 -- field: deletePostById
 WITH __mut AS (
@@ -187,7 +187,7 @@ LEFT JOIN LATERAL (
       FROM __vis AS __t_3
       WHERE __t_3."author_id" = __t_2."id"
       ORDER BY __t_3."id" ASC
-      LIMIT 101
+      LIMIT 100
     ) AS __s_4
     GROUP BY ()
   ) AS __l_6 ON true
@@ -221,7 +221,7 @@ SELECT json_build_object('posts', (SELECT coalesce(json_agg(__s_8.data), '[]'::j
         FROM __vis AS __t_3
         WHERE __t_3."author_id" = __t_2."id"
         ORDER BY __t_3."id" ASC
-        LIMIT 101
+        LIMIT 100
       ) AS __s_4
       GROUP BY ()
     ) AS __l_6 ON true
@@ -256,7 +256,7 @@ SELECT json_build_object('posts', (SELECT coalesce(json_agg(__s_8.data), '[]'::j
         FROM __vis AS __t_3
         WHERE __t_3."author_id" = __t_2."id" AND __t_3."title" LIKE $3
         ORDER BY __t_3."id" ASC
-        LIMIT 101
+        LIMIT 100
       ) AS __s_4
       GROUP BY ()
     ) AS __l_6 ON true
@@ -289,7 +289,7 @@ SELECT json_build_object('posts', (SELECT coalesce(json_agg(__s_8.data), '[]'::j
         FROM __vis AS __t_3
         WHERE __t_3."author_id" = __t_2."id"
         ORDER BY __t_3."id" ASC
-        LIMIT 101
+        LIMIT 100
       ) AS __s_4
       GROUP BY ()
     ) AS __l_6 ON true

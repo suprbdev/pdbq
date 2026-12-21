@@ -9,7 +9,7 @@
   counted: searchPosts(term: "graphql", filter: {title: {isNull: false}}) {
     totalCount
     nodes { id }
-    aggregates { max { id } }
+    aggregates { max { id } distinctCount { id } }
   }
   keyset: searchPosts(term: "graphql", after: "WyJQb3N0IiwgMV0=") { nodes { id } }
   tooBig: searchPosts(term: "graphql", first: 101) { nodes { id } }

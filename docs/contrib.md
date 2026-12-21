@@ -310,9 +310,8 @@ options, so its work grows with the document's length. It is bounded four
 ways: it reads only the first `limits.max_headline_document` characters of
 the document (65536 by default, `left(doc, n)`; a match further in is not
 highlighted and the headline shows the opening words, as for a document
-without a match); it runs only for the rows of the page (plus the one
-look-ahead row): it is a projection of the page subquery, which PostgreSQL
-evaluates above the sort and the `LIMIT`; the options cap what it returns
+without a match); it runs only for the rows of the page, not for the ones the
+sort, the `offset` or the look-ahead row read; the options cap what it returns
 per row; and the cost estimator charges each headline 10 per started 8192
 characters of that bound, per row, on top of the column reads (pdbcore's
 `contrib.HeadlineDocumentCost`): 80 at the default bound, so a `first: 100`

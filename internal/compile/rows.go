@@ -592,13 +592,26 @@ type pageScan struct {
 	src   rowSource
 	alias string
 	plan  pagePlan
-	// limit is the number of rows to read, negative for all of them: the
-	// plan's, plus one for a scan detecting rows after the page.
-	limit    int
-	distinct []string
-	terms    []orderTerm
-	// cols and laterals compile the selection of a row at alias.
+	// lookAhead reads one row more than the plan's limit, to tell whether
+	// rows follow the page. The caller drops that row, whose cols may be
+	// NULL.
+	lookAhead bool
+	distinct  []string
+	terms     []orderTerm
+	// cols and laterals compile the selection of a row at alias; costly
+	// asks not to run them for the look-ahead row, which is worth the extra
+	// subquery only when they do more than read columns (costlySelection).
 	cols, laterals []string
+	costly         bool
+}
+
+// cut reports whether the page is cut in a subquery of its own before cols
+// and laterals run: when the scan would otherwise run them for rows that are
+// not returned (those OFFSET or DISTINCT ON skips, the look-ahead row and,
+// for laterals, every row the sort reads).
+func (p pageScan) cut() bool {
+	return len(p.laterals) > 0 || len(p.cols) > 0 &&
+		(p.plan.hasOffset || len(p.distinct) > 0 || p.lookAhead && p.costly)
 }
 
 // scanPage renders p as a SELECT of its cols plus __rn, the position of the
@@ -612,7 +625,7 @@ func (s *stmt) scanPage(p pageScan, f *ast.Field, conds func() (string, error)) 
 	// node and would follow plan-dependent scan order instead.
 	//
 	// Under DISTINCT ON the window still numbers pre-distinct rows, leaving
-	// gaps; a wrapper below renumbers the survivors, so the scan emits __rn0.
+	// gaps; renumber numbers the survivors, so the scan emits __rn0.
 	rnName := "__rn"
 	if len(p.distinct) > 0 {
 		rnName = "__rn0"
@@ -630,14 +643,21 @@ func (s *stmt) scanPage(p pageScan, f *ast.Field, conds func() (string, error)) 
 		return "", "", err
 	}
 	order := s.renderOrder(t, p.terms, alias, p.plan.reversed)
-	limit := ""
-	if p.limit >= 0 {
-		limit = "\nLIMIT " + strconv.Itoa(p.limit)
+	limit, last := "", ""
+	if n := p.plan.limit; n >= 0 {
+		last = strconv.Itoa(n)
+		if p.lookAhead {
+			n++
+		}
+		limit = "\nLIMIT " + strconv.Itoa(n)
 	}
 	pageOffset, offset := "", "0"
 	if p.plan.hasOffset {
 		offset = s.param(p.plan.offset) + "::bigint"
 		pageOffset = "\nOFFSET " + offset
+		if last != "" && len(p.distinct) == 0 {
+			last = "(" + last + " + " + offset + ")"
+		}
 	}
 	distinct := ""
 	if len(p.distinct) > 0 {
@@ -647,31 +667,80 @@ func (s *stmt) scanPage(p pageScan, f *ast.Field, conds func() (string, error)) 
 		}
 		distinct = "DISTINCT ON (" + strings.Join(refs, ", ") + ") "
 	}
-	var pageCols []string
-	if len(p.laterals) > 0 && distinct == "" {
-		pageCols = s.pageColumns(t, alias, strings.Join(p.cols, ", ")+joinLaterals(p.laterals))
-	}
-	if len(pageCols) > 0 {
-		refs := make([]string, 0, len(pageCols)+1)
-		for _, c := range pageCols {
-			refs = append(refs, alias+"."+quoteIdent(c))
+	renumber := func(sql string) string {
+		if distinct == "" {
+			return sql
 		}
-		page := fmt.Sprintf("SELECT %s\nFROM %s AS %s%s%s%s%s",
-			strings.Join(append(refs, rn), ", "), s.from(p.src, alias), alias, where, order, limit, pageOffset)
-		sql = fmt.Sprintf("SELECT %s\nFROM (\n%s\n) AS %s%s",
-			strings.Join(append(p.cols, alias+"."+rnName), ", "), indent(page), alias, joinLaterals(p.laterals))
-	} else {
-		sql = fmt.Sprintf("SELECT %s%s\nFROM %s AS %s%s%s%s%s%s",
-			distinct, strings.Join(append(p.cols, rn), ", "), s.from(p.src, alias), alias,
-			joinLaterals(p.laterals), where, order, limit, pageOffset)
-	}
-	if len(p.distinct) > 0 {
-		// Renumber the distinct survivors so offset cursors stay dense.
 		w := s.alias("d")
-		sql = fmt.Sprintf("SELECT %s.*, row_number() OVER (ORDER BY %s.__rn0) AS __rn\nFROM (\n%s\n) AS %s",
+		return fmt.Sprintf("SELECT %s.*, row_number() OVER (ORDER BY %s.__rn0) AS __rn\nFROM (\n%s\n) AS %s",
 			w, w, indent(sql), w)
 	}
+	if p.cut() {
+		var refs []string
+		for _, c := range s.pageColumns(t, alias, strings.Join(p.cols, ", ")+joinLaterals(p.laterals)) {
+			refs = append(refs, alias+"."+quoteIdent(c))
+		}
+		page := renumber(fmt.Sprintf("SELECT %s%s\nFROM %s AS %s%s%s%s%s",
+			distinct, strings.Join(append(refs, rn), ", "), s.from(p.src, alias), alias, where, order, limit, pageOffset))
+		cols, laterals := p.cols, p.laterals
+		if p.lookAhead && p.costly && last != "" {
+			cols, laterals = s.pageRowsOnly(cols, laterals, alias+".__rn <= "+last)
+		}
+		sql = fmt.Sprintf("SELECT %s\nFROM (\n%s\n) AS %s%s",
+			strings.Join(append(slices.Clone(cols), alias+".__rn"), ", "), indent(page), alias, joinLaterals(laterals))
+	} else {
+		sql = renumber(fmt.Sprintf("SELECT %s%s\nFROM %s AS %s%s%s%s%s%s",
+			distinct, strings.Join(append(p.cols, rn), ", "), s.from(p.src, alias), alias,
+			joinLaterals(p.laterals), where, order, limit, pageOffset))
+	}
 	return sql, offset, nil
+}
+
+// pageRowsOnly wraps the select list cols and its laterals into one lateral
+// that computes them only for the rows cond, a condition on the outer row,
+// holds for; the others get NULLs. The condition does not depend on the
+// lateral's own rows, so PostgreSQL checks it before running any of them,
+// provided the subquery is not pulled up into the join (see evalOnce).
+func (s *stmt) pageRowsOnly(cols, laterals []string, cond string) (outerCols, outerLaterals []string) {
+	from := ""
+	if len(laterals) > 0 {
+		from = "\nFROM (SELECT) AS " + s.alias("o") + joinLaterals(laterals)
+	}
+	v := s.alias("v")
+	body := "SELECT " + strings.Join(cols, ", ") + from + "\nWHERE " + cond + evalOnce
+	return []string{v + ".*"}, []string{fmt.Sprintf("LEFT JOIN LATERAL (\n%s\n) AS %s ON true", indent(body), v)}
+}
+
+// costlySelection reports whether computing sel, a selection on the row
+// object type typeName, for one row more is worth avoiding at the price of a
+// subquery per row (see pageRowsOnly). Reading columns, of the row or of the
+// single row a relation leads to, is not; GeoJSON is, except for points.
+func (s *stmt) costlySelection(typeName string, sel ast.SelectionSet) bool {
+	for _, f := range s.expandFor(sel, typeName) {
+		if f.Name == "__typename" {
+			continue
+		}
+		m := s.fieldMeta(typeName, f.Name)
+		if m == nil {
+			return true
+		}
+		switch m.Kind {
+		case schema.KindNodeID, schema.KindPlaceholder:
+		case schema.KindColumn:
+			c, comp := m.Column, s.valueComposite(m.Column)
+			if postgis.IsSpatial(c.PGType) && (c.Spatial == nil || c.Spatial.Subtype != introspect.SpatialPoint || c.IsArray) ||
+				comp != nil && s.compositeReadsTables(comp, f.SelectionSet) {
+				return true
+			}
+		case schema.KindRelationForward:
+			if !m.FK.ReferencesOne() || s.costlySelection(s.c.Built.TypeForTable[m.Table.Schema+"."+m.Table.Name], f.SelectionSet) {
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 // connectionJSON compiles a Relay connection selection into a complete
@@ -681,21 +750,22 @@ func (s *stmt) scanPage(p pageScan, f *ast.Field, conds func() (string, error)) 
 //
 // Two pagination modes:
 //   - keyset (tables with a PK): cursors are nodeIds; after/before become
-//     anchor-row lexicographic predicates; the scan fetches limit+1 rows so
-//     hasNext/hasPreviousPage is exact in the paging direction; `last`
-//     reverses the scan and the outer aggregates re-reverse.
+//     anchor-row lexicographic predicates; when the selection asks for
+//     hasNext/hasPreviousPage in the paging direction the scan fetches
+//     limit+1 rows, so it is exact; `last` reverses the scan and the outer
+//     aggregates re-reverse.
 //   - offset (PK-less tables, or legacy "o:<n>" cursors): the original
 //     row_number()+OFFSET shapes.
 //
-// When the rows embed relations (and no distinctOn applies), the page is
-// cut in a subquery reading only the columns the selection needs, and the
-// relation laterals join onto that page, so they run once per returned row
-// rather than for every row the sort reads. LIMIT is a literal, which lets
-// PostgreSQL reuse a generic plan for the prepared statement.
+// Fields are computed only for the rows returned: unless the scan reads no
+// others (see pageScan.cut), the page is cut in a subquery reading only the
+// columns the selection needs, and fields and relation laterals run on its
+// rows. LIMIT is a literal, which lets PostgreSQL reuse a generic plan for
+// the prepared statement.
 //
 // A function's rows (src.call) always page by offset, in the function's
-// order, and fetch limit+1 rows like keyset pages instead of counting them
-// all for pageInfo.
+// order, and tell whether rows follow like keyset pages instead of counting
+// them all for pageInfo.
 func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, depth int) (string, error) {
 	t := src.table
 	typeName := s.c.Built.TypeForTable[t.Schema+"."+t.Name]
@@ -736,7 +806,7 @@ func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, dep
 	rowCols := map[*ast.Field]string{}
 	edgeSubs := map[*ast.Field][]*ast.Field{}
 	pageInfoSubs := map[*ast.Field][]*ast.Field{}
-	wantTotal, wantEdges, wantPageInfo := false, false, false
+	wantTotal, wantEdges, wantPageInfo, lookAhead := false, false, false, false
 	for _, sub := range fields {
 		if _, ok := separate[sub]; ok {
 			continue
@@ -759,6 +829,11 @@ func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, dep
 		case "pageInfo":
 			wantPageInfo = true
 			pageInfoSubs[sub] = s.expandFor(sub.SelectionSet, "PageInfo")
+			for _, pf := range pageInfoSubs[sub] {
+				if pf.Name == "hasNextPage" && !plan.reversed || pf.Name == "hasPreviousPage" && plan.reversed {
+					lookAhead = probe && plan.limit >= 0
+				}
+			}
 		default:
 			if m := s.fieldMeta(connType, sub.Name); m != nil && (m.Kind == schema.KindAggregates || m.Kind == schema.KindGroupedAggregates) {
 				aggFields = append(aggFields, sub)
@@ -774,6 +849,7 @@ func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, dep
 	s.scoreList(alias, f)
 	selectCols := []string{}
 	var innerLaterals []string
+	costly := false
 	for _, rf := range append(append([]*ast.Field{}, nodesFields...), edgeNodeFields...) {
 		jsonExpr, laterals, err := s.rowJSON(t, rf.SelectionSet, alias, depth)
 		if err != nil {
@@ -781,6 +857,7 @@ func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, dep
 		}
 		selectCols = append(selectCols, jsonExpr+" AS "+rowCols[rf])
 		innerLaterals = append(innerLaterals, laterals...)
+		costly = costly || s.costlySelection(typeName, rf.SelectionSet)
 	}
 	if plan.emitKeyset && (wantEdges || wantPageInfo) {
 		selectCols = append(selectCols, nodeIDSQL(typeName, t, alias)+" AS __cursor")
@@ -789,14 +866,9 @@ func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, dep
 	if src.call == "" {
 		terms = reorderForDistinct(s.orderTerms(t, f, alias), dcols)
 	}
-	limit := plan.limit
-	if probe && limit >= 0 {
-		limit++
-	}
-	trimParam := "" // placeholder trimming the +1 detection row (probe)
 	inner, offsetExpr, err := s.scanPage(pageScan{
-		src: src, alias: alias, plan: plan, limit: limit, distinct: dcols,
-		terms: terms, cols: selectCols, laterals: innerLaterals,
+		src: src, alias: alias, plan: plan, lookAhead: lookAhead, distinct: dcols,
+		terms: terms, cols: selectCols, laterals: innerLaterals, costly: costly,
 	}, f, func() (string, error) {
 		conds := []string{}
 		if extraCond != "" {
@@ -829,11 +901,8 @@ func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, dep
 	if plan.reversed {
 		aggOrder = fmt.Sprintf(" ORDER BY %s.__rn DESC", sub)
 	}
-	aggFilter := ""
-	// Only allocate the trim parameter when an aggregate actually consumes it
-	// (a totalCount-only selection has no aggregates; an unused parameter
-	// would make pgx reject the statement with an argument-count mismatch).
-	if probe && plan.limit >= 0 && (len(nodesFields) > 0 || wantEdges || wantPageInfo) {
+	aggFilter, trimParam := "", ""
+	if lookAhead {
 		// __rn numbers rows in the ordered scan BEFORE OFFSET trims, so rows
 		// surviving `LIMIT limit+1 OFFSET offset` carry __rn in
 		// [offset+1, offset+limit+1] — the trim threshold is offset+limit.
@@ -886,8 +955,8 @@ func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, dep
 			return "false"
 		}
 		if probe {
-			// Exact in the paging direction (limit+1 fetch); the opposite
-			// side falls back to what the supplied cursors imply.
+			// Exact in the paging direction (limit+1 fetch, when selected);
+			// the opposite side falls back to what the supplied cursors imply.
 			// count(*) counts post-OFFSET fetched rows (max limit+1), while
 			// the shared trim placeholder holds offset+limit — add the offset
 			// to the count so the comparison stays `fetched > limit`.
@@ -895,16 +964,14 @@ func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, dep
 			if plan.hasOffset {
 				countExpr = fmt.Sprintf("(count(*) + %s)", offsetExpr)
 			}
-			switch {
-			case plan.reversed:
-				hasNext = boolLit(plan.hasBefore)
-				hasPrev = fmt.Sprintf("(%s > %s)", countExpr, trimOrParam(&trimParam, s, plan.offset+plan.limit))
-			case plan.limit >= 0:
-				hasNext = fmt.Sprintf("(%s > %s)", countExpr, trimOrParam(&trimParam, s, plan.offset+plan.limit))
-				hasPrev = offsetPrev(plan, offsetExpr)
-			default:
-				hasNext = boolLit(plan.hasBefore)
-				hasPrev = offsetPrev(plan, offsetExpr)
+			hasNext, hasPrev = boolLit(plan.hasBefore), offsetPrev(plan, offsetExpr)
+			if lookAhead {
+				more := fmt.Sprintf("(%s > %s)", countExpr, trimParam)
+				if plan.reversed {
+					hasPrev = more
+				} else {
+					hasNext = more
+				}
 			}
 		} else {
 			hasNext = fmt.Sprintf("(%s > %s + count(%s.__rn))", countSQL, offsetExpr, sub)
@@ -988,8 +1055,6 @@ func (s *stmt) pageColumns(t *introspect.Table, alias, sql string) []string {
 	return referencedColumns(t, sql, []string{alias})
 }
 
-// trimOrParam reuses the trim placeholder when aggFilter already created one,
-// otherwise allocates a parameter for the limit comparison.
 // offsetPrev renders hasPreviousPage for a forward page: true after a
 // cursor, otherwise whether the bound offset (offsetExpr) skipped any rows.
 func offsetPrev(plan pagePlan, offsetExpr string) string {
@@ -1001,13 +1066,6 @@ func offsetPrev(plan pagePlan, offsetExpr string) string {
 	default:
 		return "false"
 	}
-}
-
-func trimOrParam(trim *string, s *stmt, limit int) string {
-	if *trim == "" {
-		*trim = s.param(limit)
-	}
-	return *trim
 }
 
 func quoteLiteral(s string) string {

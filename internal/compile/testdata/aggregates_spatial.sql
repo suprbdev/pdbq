@@ -6,7 +6,7 @@ FROM (
   FROM "public"."places" AS __t_1
   WHERE __t_1."owner_id" = $1
   ORDER BY __t_1."id" ASC
-  LIMIT 101
+  LIMIT 100
 ) AS __s_2
 GROUP BY ()
 -- args: [1,1]

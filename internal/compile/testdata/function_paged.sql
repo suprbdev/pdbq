@@ -8,13 +8,13 @@ FROM (
 -- args: ["graphql"]
 
 -- field: searchPosts
-SELECT coalesce(json_agg(CASE WHEN __s_2.n > (100 + $2::bigint) THEN '{  "pdbqCut":true  }'::json ELSE __s_2.data END), '[]'::json) AS data
+SELECT coalesce(json_agg(CASE WHEN __t_1.__rn > (100 + $2::bigint) THEN '{  "pdbqCut":true  }'::json ELSE json_build_object('id', __t_1."id") END), '[]'::json) AS data
 FROM (
-  SELECT json_build_object('id', __t_1."id") AS data, row_number() OVER () AS n
+  SELECT *, row_number() OVER () AS __rn
   FROM "public"."search_posts"("term" => $1::"pg_catalog"."text") AS __t_1
   LIMIT 101
   OFFSET $2::bigint
-) AS __s_2
+) AS __t_1
 -- args: ["graphql",5]
 
 -- field: moodMoods

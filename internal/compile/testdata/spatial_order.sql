@@ -1,24 +1,24 @@
 -- field: allPlaces
-SELECT json_build_object('nodes', coalesce(json_agg(__s_2.ndata ORDER BY __s_2.__rn ASC) FILTER (WHERE __s_2.__rn <= $2), '[]'::json)) AS data
+SELECT json_build_object('nodes', coalesce(json_agg(__s_2.ndata ORDER BY __s_2.__rn ASC), '[]'::json)) AS data
 FROM (
   SELECT json_build_object('id', __t_1."id", 'name', __t_1."name") AS ndata, row_number() OVER (ORDER BY __t_1."location" <-> CASE WHEN left($1, 1) = '{' THEN ST_Transform(ST_GeomFromGeoJSON($1), 4326) ELSE ST_GeomFromEWKT($1) END ASC, __t_1."id" ASC) AS __rn
   FROM "public"."places" AS __t_1
   ORDER BY __t_1."location" <-> CASE WHEN left($1, 1) = '{' THEN ST_Transform(ST_GeomFromGeoJSON($1), 4326) ELSE ST_GeomFromEWKT($1) END ASC, __t_1."id" ASC
-  LIMIT 4
+  LIMIT 3
 ) AS __s_2
 GROUP BY ()
--- args: ["{\"coordinates\":[-0.12,51.5],\"type\":\"Point\"}",3]
+-- args: ["{\"coordinates\":[-0.12,51.5],\"type\":\"Point\"}"]
 
 -- field: allPlaces
-SELECT json_build_object('nodes', coalesce(json_agg(__s_2.ndata ORDER BY __s_2.__rn ASC) FILTER (WHERE __s_2.__rn <= $2), '[]'::json)) AS data
+SELECT json_build_object('nodes', coalesce(json_agg(__s_2.ndata ORDER BY __s_2.__rn ASC), '[]'::json)) AS data
 FROM (
   SELECT json_build_object('id', __t_1."id") AS ndata, row_number() OVER (ORDER BY __t_1."location" <-> CASE WHEN left($1, 1) = '{' THEN ST_Transform(ST_GeomFromGeoJSON($1), 4326) ELSE ST_GeomFromEWKT($1) END DESC NULLS LAST, __t_1."id" ASC) AS __rn
   FROM "public"."places" AS __t_1
   ORDER BY __t_1."location" <-> CASE WHEN left($1, 1) = '{' THEN ST_Transform(ST_GeomFromGeoJSON($1), 4326) ELSE ST_GeomFromEWKT($1) END DESC NULLS LAST, __t_1."id" ASC
-  LIMIT 101
+  LIMIT 100
 ) AS __s_2
 GROUP BY ()
--- args: ["SRID=4326;POINT(-0.12 51.5)",100]
+-- args: ["SRID=4326;POINT(-0.12 51.5)"]
 
 -- field: allPlaces
 -- error: compile: orderBy LOCATION_DISTANCE_ASC requires near: {location: …}
