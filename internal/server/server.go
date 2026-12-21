@@ -94,7 +94,8 @@ type Server struct {
 	incremental *slots
 
 	// prefix is the path the server is mounted under by a Group ("" at
-	// the root); the GraphiQL page posts to prefix + /graphql.
+	// the root); the GraphiQL page posts to server.public_path + prefix +
+	// /graphql.
 	prefix string
 }
 
@@ -463,8 +464,8 @@ func (s *Server) handleGraphiQL(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	page := graphiqlHTML
-	if s.prefix != "" {
-		page = strings.Replace(page, "{url: '/graphql'}", "{url: '"+s.prefix+"/graphql'}", 1)
+	if base := s.cfg.Server.PublicPath + s.prefix; base != "" {
+		page = strings.Replace(page, "{url: '/graphql'}", "{url: '"+base+"/graphql'}", 1)
 	}
 	w.Write([]byte(page)) //nolint:errcheck
 }

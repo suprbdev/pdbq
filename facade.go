@@ -161,6 +161,8 @@ func WriteAuthError(w http.ResponseWriter, err error) { server.WriteAuthError(w,
 // WebSocket subscriptions on /graphql; App.Close closes those connections
 // and the LISTEN connection. With contracts configured, the handler serves
 // each contract's schema under its path instead (see docs/contracts.md).
+// Under a path prefix, mount it with http.StripPrefix and set
+// server.public_path to the prefix, which the GraphiQL page posts to.
 func (a *App) Handler(ctx context.Context) (http.Handler, error) {
 	srv, err := a.buildServer(ctx)
 	if err != nil {

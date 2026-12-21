@@ -12,7 +12,7 @@ inputs (a table `strings`, say) fails the schema build; rename it with
 | Postgres type | Operators |
 |---|---|
 | all scalars | `equalTo notEqualTo in notIn isNull lessThan lessThanOrEqualTo greaterThan greaterThanOrEqualTo` |
-| text/citext | + `like likeInsensitive startsWith endsWith` |
+| text/citext | + `like likeInsensitive includes includesInsensitive startsWith startsWithInsensitive endsWith endsWithInsensitive equalToInsensitive` |
 | arrays | `equalTo notEqualTo contains containedBy overlaps isNull` |
 | json/jsonb | `equalTo contains containedBy containsKey pathExists pathMatch isNull` |
 | enums | scalar set, with GraphQL enum values |
@@ -20,9 +20,32 @@ inputs (a table `strings`, say) fails the schema build; rename it with
 | `tsvector`, `hstore`, `ltree`, ranges/multiranges, `inet`/`cidr`; text with `pg_trgm`, `unaccent` or `fuzzystrmatch`; `int4[]` with `intarray` | type-specific sets (`matches`, `containsKey`, `descendantOf`, `overlaps`, `containedBy`, `similarTo`, `unaccentIncludes`, `soundexEqualTo`, `matchesQueryInt` …) plus `_RANK_`/`_SIMILARITY_`/`_LEVENSHTEIN_DISTANCE_` ordering and `<field>Nlevel`/`<field>Value`/`<field>Icount` filters — see [Contrib types](contrib.md) |
 | pgvector `vector`/`halfvec`/`sparsevec` (and `bit`/`varbit` distances) | `isNull`, `<distance>LessThan` thresholds on allowlisted columns, plus `_L2_DISTANCE_`/`_COSINE_DISTANCE_`/… ordering against the column's [`near:` reference](contrib.md#references-the-near-argument) — see [pgvector](contrib.md#pgvector) |
 
-`startsWith`/`endsWith` escape `%`/`_`/`\` in the operand; every operand is
-a bind parameter — the SQL text never varies with input values (fuzz-tested
-invariant).
+Every operand is a bind parameter — the SQL text never varies with input
+values (fuzz-tested invariant).
+
+### Text operators
+
+| Operator | SQL | Operand |
+|---|---|---|
+| `like`, `likeInsensitive` | `LIKE $1`, `ILIKE $1` | a pattern: `%` any run, `_` one character, `\` escapes |
+| `includes`, `includesInsensitive` | `LIKE`, `ILIKE` with `%value%` | literal text |
+| `startsWith`, `startsWithInsensitive` | `LIKE`, `ILIKE` with `value%` | literal text |
+| `endsWith`, `endsWithInsensitive` | `LIKE`, `ILIKE` with `%value` | literal text |
+| `equalToInsensitive` | `lower(col) = lower($1)` | literal text |
+
+Operators that take literal text escape `%`, `_` and `\`, so
+`includesInsensitive: "100%"` finds that text and nothing else. Use them, not
+`like`, for what a user typed. Negate them with `not`.
+
+On a `text` column a
+[`pg_trgm`](https://www.postgresql.org/docs/current/pgtrgm.html) index
+(`USING gin (title gin_trgm_ops)`) serves all of them except
+`equalToInsensitive`, which an index on `lower(col)` serves. That index does not
+make the column filterable under `filters.indexed_only`; see
+[The indexed-only policy](#the-indexed-only-policy).
+
+On `citext` columns every text operator ignores case, so the `Insensitive` forms
+match the same rows as the plain ones.
 
 `pathExists` (`@?`) and `pathMatch` (`@@`) take a
 [SQL/JSON path](https://www.postgresql.org/docs/current/functions-json.html#FUNCTIONS-SQLJSON-PATH)

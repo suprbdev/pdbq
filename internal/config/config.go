@@ -8,6 +8,7 @@ package config
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -175,6 +176,7 @@ var MovedKeys = map[string]string{
 type Server struct {
 	Addr           string        `koanf:"addr" doc:"Listen address for the HTTP server."`
 	GraphiQL       bool          `koanf:"graphiql" doc:"Serve the GraphiQL playground at / (off by default; enable for development)."`
+	PublicPath     string        `koanf:"public_path" doc:"Path clients reach the server under when a reverse proxy or an embedding program strips a prefix, e.g. /api/v2: the GraphiQL page posts to <public_path>/graphql. The server's own routes do not change. Empty when it is reached at the root."`
 	Introspection  bool          `koanf:"introspection" doc:"Answer __schema / __type introspection queries, serve the generated SDL at /schema.graphql (authenticated like /graphql) and add \"Did you mean\" suggestions to validation errors. On by default, like pdbr's OpenAPI document; it reveals every table, column and relation to every caller /graphql accepts (unauthenticated ones when roles.anonymous is set), so disable it in production to hide the schema shape (__typename keeps working)."`
 	RequestTimeout time.Duration `koanf:"request_timeout" doc:"Overall HTTP request timeout; must be at least 1s."`
 	ReadyzTimeout  time.Duration `koanf:"readyz_timeout" doc:"Timeout of the database ping behind GET /readyz; an unreachable or slow database answers 503. /healthz stays a liveness check."`
@@ -417,6 +419,10 @@ func (c *Config) ConnectionIdentity() {
 	c.Roles.Switch = false
 }
 
+// publicPath matches a valid server.public_path. The GraphiQL page holds it
+// in a script, so quotes and markup must not pass.
+var publicPath = regexp.MustCompile(`^(/[A-Za-z0-9_.~-]+)+$`)
+
 // Validate checks cross-field invariants.
 func (c *Config) Validate() error {
 	var errs []string
@@ -435,6 +441,9 @@ func (c *Config) Validate() error {
 	errs = append(errs, confx.ValidateSchema(c.Schema.Shared())...)
 	if c.PersistedQueries.Only && !c.PersistedQueries.APQ && c.PersistedQueries.Path == "" {
 		errs = append(errs, "persisted_queries.only requires persisted_queries.apq or persisted_queries.path")
+	}
+	if p := c.Server.PublicPath; p != "" && !publicPath.MatchString(p) {
+		errs = append(errs, fmt.Sprintf("server.public_path: %q must be empty or start with / and name path segments of letters, digits, _ . ~ or -, without a trailing /", p))
 	}
 	if c.Server.ReadyzTimeout <= 0 {
 		errs = append(errs, "server.readyz_timeout must be > 0")

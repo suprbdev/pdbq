@@ -236,6 +236,8 @@ func TestContrib(t *testing.T) {
 		{"citext in", `{slug: {in: ["WORLD", "OTHER"]}}`, []int{2, 3}},
 		{"citext like", `{slug: {like: "h%"}}`, []int{1}},
 		{"citext startsWith", `{slug: {startsWith: "WOR"}}`, []int{2}},
+		{"citext includes", `{slug: {includes: "ORL"}}`, []int{2}},
+		{"citext insensitive", `{slug: {includesInsensitive: "ORL", startsWithInsensitive: "WO", endsWithInsensitive: "LD", equalToInsensitive: "WORLD"}}`, []int{2}},
 		{"hstore containsKey", `{attrs: {containsKey: "size"}}`, []int{1}},
 		{"hstore containsAllKeys", `{attrs: {containsAllKeys: ["color", "size"]}}`, []int{1}},
 		{"hstore containsAnyKeys", `{attrs: {containsAnyKeys: ["size", "nope"]}}`, []int{1}},

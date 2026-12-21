@@ -12,6 +12,17 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `server.public_path`: the path clients reach the server under when a proxy or
+  `http.StripPrefix` strips a prefix. The GraphiQL page posts to
+  `<public_path>/graphql` (#186). See
+  [Behind a path prefix](docs/deployment.md#behind-a-path-prefix).
+- Text filters `includes`, `includesInsensitive`, `startsWithInsensitive`,
+  `endsWithInsensitive` and `equalToInsensitive`, on text and `citext` columns.
+  They escape `%`, `_` and `\` in the operand (#187). See
+  [Text operators](docs/filtering.md#text-operators).
+
 ## [1.6.0] - 2026-12-21
 
 ### Added

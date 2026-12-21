@@ -18,6 +18,8 @@ server:
   addr: ":8080"
   # Serve the GraphiQL playground at / (off by default; enable for development).
   graphiql: false
+  # Path clients reach the server under when a reverse proxy or an embedding program strips a prefix, e.g. /api/v2: the GraphiQL page posts to <public_path>/graphql. The server's own routes do not change. Empty when it is reached at the root.
+  public_path: ""
   # Answer __schema / __type introspection queries, serve the generated SDL at /schema.graphql (authenticated like /graphql) and add "Did you mean" suggestions to validation errors. On by default, like pdbr's OpenAPI document; it reveals every table, column and relation to every caller /graphql accepts (unauthenticated ones when roles.anonymous is set), so disable it in production to hide the schema shape (__typename keeps working).
   introspection: true
   # Overall HTTP request timeout; must be at least 1s.
