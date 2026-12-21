@@ -277,6 +277,35 @@ func TestForeignKeyNameSharedByTables(t *testing.T) {
 	wantSDL(t, built.SDL, "authored: PostToManyFilter", "venues: PlaceToManyFilter")
 }
 
+// TestOmitForeignKeyNameSharedByTables: an @omit on a foreign key holds for
+// its own table only, whatever the tags of the key of the same name on another
+// table, and in whichever order the tables are read.
+func TestOmitForeignKeyNameSharedByTables(t *testing.T) {
+	for _, tc := range []struct{ omitted, tagged, typ, omittedRel, taggedRel string }{
+		{"posts", "places", "Post", "postsByAuthorId", "placesByOwnerId"},
+		{"places", "posts", "Place", "placesByOwnerId", "postsByAuthorId"},
+	} {
+		for _, tag := range []string{"", "@omit many", "@omit filter"} {
+			t.Run(tc.omitted+" "+tag, func(t *testing.T) {
+				built := build(t, func(c *introspect.Catalog) {
+					for table, comment := range map[string]string{tc.omitted: "@omit", tc.tagged: tag} {
+						for _, fk := range c.Table("public", table).ForeignKeys {
+							if fk.RefTable == "users" {
+								fk.Name, fk.Comment = "user_fk", comment
+							}
+						}
+					}
+				}, advancedfilters.New(advancedfilters.DefaultSettings()))
+				rejectSDL(t, built.SDL, tc.omittedRel)
+				rejectSDL(t, sdlBlock(t, built.SDL, "type "+tc.typ+" implements Node {"), ": User")
+				if tag != "@omit many" {
+					wantSDL(t, sdlBlock(t, built.SDL, "type User implements Node {"), tc.taggedRel+"(")
+				}
+			})
+		}
+	}
+}
+
 func TestOmitManyOnForeignKey(t *testing.T) {
 	built := build(t, func(c *introspect.Catalog) {
 		c.Table("public", "posts").ForeignKeys[0].Comment = "@omit many"
