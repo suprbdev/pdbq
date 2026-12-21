@@ -41,5 +41,5 @@ require (
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/prometheus/client_golang v1.25.0
-	github.com/suprbdev/pdbcore v0.25.1-0.20261221191637-db55ebb4cbd6
+	github.com/suprbdev/pdbcore v0.26.0
 )
