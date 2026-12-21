@@ -166,6 +166,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 
 - [x] On by default; per-operation `SET LOCAL ROLE` (never plain `SET` on pooled connections)
 - [x] Claims via transaction-scoped `set_config('jwt.claims.*', ...)` (`claims.prefix`), plus every claim as one JSON setting (`claims.json_setting`, e.g. PostgREST's `request.jwt.claims`)
+- [x] Allowlisted request headers and fixed values as transaction-local settings (`request_settings.headers`, `request_settings.static`; `exec.Operation.Settings` for plugins) — see [Row-level security](rls.md#request-settings)
 - [x] JWT claim source (HS256/384/512, issuer/audience checks, `auth.jwt.secret_file`, `leeway`, role claim paths such as `app_metadata.role`; case-insensitive `Bearer`)
 - [x] Trusted-header claim source for behind-gateway deployments (`auth.headers.trusted_proxies` required; untrusted peers refused)
 - [x] Opt-in anonymous role for unauthenticated requests (`roles.anonymous`; otherwise 401 with `WWW-Authenticate`)

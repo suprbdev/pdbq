@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -44,6 +45,12 @@ type Operation struct {
 	Vars       map[string]any
 	// Claims are the verified request claims exposed to RLS policies.
 	Claims map[string]any
+	// Settings are the transaction-local settings applied besides the
+	// claims, name to value (app.locale, timezone): Options.Settings
+	// overlaid with Request.Settings. It is never nil and belongs to this
+	// operation, so a BeforeOperation hook may add to it. Names must pass
+	// pgexec.ValidateSetting; the operation fails otherwise.
+	Settings map[string]string
 	// Role is the database role this operation runs as ("" = no switch).
 	Role string
 	// ForceTx forces a transaction even when the global policy would skip it.
@@ -164,6 +171,9 @@ type Options struct {
 	// object (claims.json_setting); empty sets none. When set, every
 	// operation runs in a transaction so the setting is always defined.
 	ClaimsJSONSetting string
+	// Settings are applied to every operation (request_settings.static).
+	// When set, every operation runs in a transaction.
+	Settings map[string]string
 	// DevErrors exposes full PG error details in GraphQL errors.
 	DevErrors bool
 	// StrictErrors hides every PG error message, including the
@@ -273,7 +283,10 @@ type Request struct {
 	OperationName string
 	Variables     map[string]any
 	Claims        map[string]any
-	Role          string
+	// Settings are the transaction-local settings of this request (see
+	// Operation.Settings); they win over Options.Settings.
+	Settings map[string]string
+	Role     string
 	// PartialMutations asks to run each root field of a mutation operation in
 	// its own savepoint. It is rejected while Options.PartialMutations is off
 	// and ignored for queries.
@@ -400,6 +413,10 @@ func (e *Executor) prepare(ctx context.Context, req Request) (context.Context, *
 		}
 	}
 
+	settings := make(map[string]string, len(e.Opts.Settings)+len(req.Settings))
+	maps.Copy(settings, e.Opts.Settings)
+	maps.Copy(settings, req.Settings)
+
 	op := &Operation{
 		Name:       opDef.Name,
 		Type:       opDef.Operation,
@@ -407,6 +424,7 @@ func (e *Executor) prepare(ctx context.Context, req Request) (context.Context, *
 		Definition: opDef,
 		Vars:       vars,
 		Claims:     req.Claims,
+		Settings:   settings,
 		Role:       req.Role,
 		Partial:    req.PartialMutations && opDef.Operation == ast.Mutation,
 		Built:      e.Built,
@@ -526,7 +544,7 @@ func (e *Executor) executeOperation(ctx context.Context, op *Operation, res *Res
 	rootFields := collectRootFields(op.Definition.SelectionSet, op.Document.Fragments, op.Vars)
 	needTx := op.ForceTx || op.Partial ||
 		e.Opts.TxPerRequest || op.Type == ast.Mutation ||
-		op.Role != "" || len(op.Claims) > 0 || e.Opts.ClaimsJSONSetting != ""
+		op.Role != "" || len(op.Claims) > 0 || len(op.Settings) > 0 || e.Opts.ClaimsJSONSetting != ""
 	if needTx {
 		e.executeTx(ctx, op, rootFields, res)
 		return
@@ -626,6 +644,7 @@ func (e *Executor) txOptions(op *Operation) (pgexec.TxOptions, pgexec.Identity) 
 		Claims:            op.Claims,
 		ClaimsPrefix:      e.Opts.ClaimsPrefix,
 		ClaimsJSONSetting: e.Opts.ClaimsJSONSetting,
+		Settings:          op.Settings,
 	}
 }
 

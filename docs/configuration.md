@@ -124,6 +124,8 @@ same names: `limits.*` (`max_body_bytes`, `max_depth`, `max_cost`,
 | `roles.allowed` | `[]` | roles a role claim may select; empty allows any (logs a warning); `default` and `anonymous` are always allowed |
 | `claims.prefix` | `jwt.claims` | per-claim settings: claim `user_id` is `current_setting('jwt.claims.user_id', true)`; empty sets none |
 | `claims.json_setting` | — | setting receiving every claim as one JSON object (`{}` without credentials), e.g. `request.jwt.claims` |
+| `request_settings.headers` | `{}` | request header → transaction-local setting, e.g. `x-locale: app.locale`; only listed headers are read, and values are untrusted client input; see [Request settings](rls.md#request-settings) |
+| `request_settings.static` | `{}` | setting → fixed value applied to every request, e.g. `app.media_url: https://media.example.com` (as a variable: `PDBQ_REQUEST__SETTINGS_STATIC_APP_MEDIA__URL`) |
 | `transactions.per_request` | `false` | one tx for the whole request instead of one per operation |
 | `transactions.isolation` | `read_committed` | or `repeatable_read`, `serializable`; `read_committed` uses the server's `default_transaction_isolation` (read committed unless changed): queries run in the pipeline's implicit transaction, mutations in a plain `BEGIN` |
 | `transactions.max_retries` | 0 | automatic retries on serialization failure/deadlock (40001/40P01) |

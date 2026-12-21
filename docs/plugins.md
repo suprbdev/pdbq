@@ -60,6 +60,12 @@ context before hooks and compilation run, so a `CompileHook` (whose
 and operation metadata: `exec.OperationFromContext(ctx)` /
 `exec.ClaimsFromContext(ctx)`.
 
+A `BeforeOperation` hook adds transaction-local settings to the operation
+through `op.Settings` (`op.Settings["app.tenant"] = "7"`), next to the ones
+[`request_settings`](rls.md#request-settings) puts there. The names follow the
+same rules as in the configuration: an operation with a setting that would
+change the role, the claims or a limit fails.
+
 A `compile.Statement` may carry a `Then` statement, run after it in the same
 transaction with its result as `$1` (a custom mutation whose payload reads
 tables; see [Mutations](mutations.md#what-the-payload-sees)). A

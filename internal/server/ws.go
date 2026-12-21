@@ -648,6 +648,7 @@ func (c *wsSession) execute(ctx context.Context, id string, req gqlHTTPRequest, 
 		OperationName:    req.OperationName,
 		Variables:        req.Variables,
 		Claims:           claims,
+		Settings:         c.s.cfg.RequestSettings.FromRequest(c.req),
 		Role:             role,
 		PartialMutations: req.partialMutations(),
 	})

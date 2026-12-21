@@ -14,6 +14,13 @@ becomes the release notes of the next tag.
 
 ### Added
 
+- `request_settings.headers` copies allowlisted request headers into
+  transaction-local settings (`x-locale: app.locale`, `x-timezone: timezone`),
+  and `request_settings.static` applies fixed ones, without a plugin.
+  Settings that change the role, the claims or a limit are refused at startup;
+  see [Row-level security](docs/rls.md#request-settings).
+- Go API: `exec.Operation.Settings`, which `BeforeOperation` hooks may add to,
+  and `ExecRequest.Settings`.
 - `first` and `offset` arguments on the lists of set-returning functions
   (root functions and computed columns). A function with a parameter of
   either name keeps its arguments as they were.

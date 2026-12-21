@@ -42,6 +42,7 @@ type (
 	HeadersConfig          = config.Headers
 	RolesConfig            = config.Roles
 	ClaimsConfig           = config.Claims
+	RequestSettingsConfig  = config.RequestSettings
 	TXConfig               = config.TX
 	PartialConfig          = config.Partial
 	WatchConfig            = config.Watch

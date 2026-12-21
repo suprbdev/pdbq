@@ -182,6 +182,45 @@ claims:
   json_setting: request.jwt.claims
 ```
 
+## Request settings
+
+`request_settings` sets further settings next to the claims, for SQL that
+reads things like the caller's locale or time zone. It works in every
+`auth.mode`:
+
+```yaml
+request_settings:
+  headers:
+    x-locale: app.locale
+    x-timezone: timezone
+  static:
+    app.media_url: https://media.example.com
+```
+
+`current_setting('app.locale', true)` is then the request's `X-Locale` header.
+Like the claims, the settings are transaction-local, so nothing carries over
+to the next request on a pooled connection.
+
+- **Header values are untrusted.** Any client can send any value, so never
+  base a policy on one. Use claims for that.
+- Only listed headers are read. A missing or empty header sets nothing, and
+  when a header is repeated its first value counts. On a connection that has
+  set a custom setting before, PostgreSQL reports it as `''` rather than
+  `NULL`: read it with
+  `coalesce(nullif(current_setting('app.locale', true), ''), 'en')`.
+- A target is a dotted name of your own, or one of the server settings
+  `application_name`, `default_text_search_config`, `lc_monetary`,
+  `lc_numeric`, `lc_time` and `timezone`. Everything else is refused at
+  startup, including `role`, `session_authorization`, `search_path`,
+  `row_security`, `statement_timeout`, names under `claims.prefix` and the one
+  in `claims.json_setting`. Each target may be set by one entry only.
+- A value PostgreSQL rejects, such as an unknown time zone, fails the
+  operation with `pg:22023`.
+- WebSocket operations use the headers of the upgrade request, which browsers
+  cannot set. `connection_init` cannot supply them.
+- A cache in front of pdbq must vary on the listed headers.
+- `pdbq query` applies `static` only.
+
 ## Mutations, `RETURNING`, and column privileges
 
 PostgreSQL evaluates `RETURNING` with the same privilege rules as a `SELECT`:

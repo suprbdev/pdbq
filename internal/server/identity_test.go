@@ -25,14 +25,15 @@ var errCaptured = errors.New("captured")
 // captureHook records the identity of the operation and stops it before
 // it reaches the database.
 type captureHook struct {
-	role   string
-	claims map[string]any
-	calls  int
+	role     string
+	claims   map[string]any
+	settings map[string]string
+	calls    int
 }
 
 func (h *captureHook) BeforeOperation(ctx context.Context, op *exec.Operation) (context.Context, error) {
 	h.calls++
-	h.role, h.claims = op.Role, op.Claims
+	h.role, h.claims, h.settings = op.Role, op.Claims, op.Settings
 	return ctx, errCaptured
 }
 
