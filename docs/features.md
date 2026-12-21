@@ -236,6 +236,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] `pdbq config init|validate`
 - [x] `pdbq plugins list` with hook surfaces
 - [x] `pdbq tune`: suggested pool size, parallel root fields, incremental responses, `GOMAXPROCS`, `GOGC`, `GOMEMLIMIT` and `jit` for a goal, from the container, the configuration and the database — see [CLI](cli.md#pdbq-tune)
+- [x] `pdbq tune --measure`: replays your own queries in read-only transactions at rising pool sizes and `parallel_fields` values and suggests the measured best for the goal — see [CLI](cli.md#--measure-replay-your-own-queries)
 - [x] `pdbq schema print --json` (introspection-format output)
 - [x] Shell completions shipped (`pdbq completion bash|zsh|fish|powershell`, plus fixed-vocabulary flag value completion)
 

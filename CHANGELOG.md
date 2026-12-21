@@ -25,6 +25,13 @@ becomes the release notes of the next tag.
   `--db-cpus` and `--replicas`, each with its reason; `--format json` for
   scripts. It changes nothing. `App.Tune` returns the same report (#193). See
   [CLI](docs/cli.md#pdbq-tune).
+- `pdbq tune --measure <dir or file>` replays your own query operations in
+  read-only transactions at rising pool sizes and a few
+  `transactions.parallel_fields` values, and suggests the setting that serves
+  the goal best, with the measurements, their spread over several rounds and
+  the largest tables. Limits on time, clients and connections; `--role` and
+  `--claims` set the identity. `App.TuneMeasure` runs the same (#194). See
+  [CLI](docs/cli.md#--measure-replay-your-own-queries).
 
 ## [1.8.0] - 2026-12-21
 

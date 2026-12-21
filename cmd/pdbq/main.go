@@ -492,8 +492,9 @@ func configCmd() *cobra.Command {
 }
 
 func tuneCmd() *cobra.Command {
-	var goal, format string
+	var goal, format, measure, role, claimsJSON string
 	var dbCPUs, replicas int
+	var mo pdbq.MeasureOptions
 	cmd := &cobra.Command{
 		Use:   "tune",
 		Short: "Suggest server settings for this environment and a goal (read-only)",
@@ -514,13 +515,42 @@ no file and changes nothing in the database.`,
 			if dbCPUs < 0 || replicas < 0 {
 				return errors.New("--db-cpus and --replicas must not be negative")
 			}
+			if measure == "" && (cmd.Flags().Changed("role") || cmd.Flags().Changed("claims")) {
+				return errors.New("--role and --claims apply to --measure")
+			}
+			if measure != "" {
+				if role != "" && !pgexec.ValidRole(role) {
+					return fmt.Errorf("--role %q is not an assumable role name ([A-Za-z0-9_]+, not none, public or pg_*)", role)
+				}
+				if mo.Claims, err = parseClaims(claimsJSON); err != nil {
+					return err
+				}
+				if mo.Ops, err = pdbq.LoadWorkload(measure); err != nil {
+					return err
+				}
+			}
 			cfg, err := loadConfig(cmd)
 			if err != nil {
 				return err
 			}
 			app := pdbq.New(cfg)
 			defer app.Close()
-			r := app.Tune(signalContext(), pdbq.TuneOptions{Goal: g, DBCPUs: dbCPUs, Replicas: replicas})
+			o := pdbq.TuneOptions{Goal: g, DBCPUs: dbCPUs, Replicas: replicas}
+			var r *tune.Report
+			if measure == "" {
+				r = app.Tune(signalContext(), o)
+			} else {
+				mo.Role, mo.Progress = role, cmd.ErrOrStderr()
+				maxprocs.FitQuota(app.Log)
+				memlimit.FitLimit(app.Log)
+				if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "pdbq tune --measure puts load on the database: up to %d connections and %d clients for up to %s.\n"+
+					"Do not run it against production. Ctrl-C stops it.\n", mo.MaxConns, mo.Concurrency, mo.MaxTime); err != nil {
+					return err
+				}
+				if r, err = app.TuneMeasure(signalContext(), o, mo); err != nil {
+					return err
+				}
+			}
 			if format == "json" {
 				return r.WriteJSON(cmd.OutOrStdout())
 			}
@@ -531,6 +561,15 @@ no file and changes nothing in the database.`,
 	cmd.Flags().IntVar(&dbCPUs, "db-cpus", 0, "CPU cores (vCPUs) of the database server; assumed 4 when not given")
 	cmd.Flags().IntVar(&replicas, "replicas", 0, "pdbq instances sharing the database; assumed 1 when not given")
 	cmd.Flags().StringVar(&format, "format", "text", "output format: text or json")
+	cmd.Flags().StringVar(&measure, "measure", "", "replay the query operations of this directory of .graphql files (or persisted query JSON file) to measure the pool size and parallel_fields; puts load on the database")
+	cmd.Flags().StringVar(&role, "role", "", "with --measure: run the operations as this database role")
+	cmd.Flags().StringVar(&claimsJSON, "claims", "", "with --measure: claims as a JSON object, applied like a request's")
+	cmd.Flags().IntVar(&mo.Concurrency, "concurrency", 32, "with --measure: clients sending operations (at most 4 for --goal latency)")
+	cmd.Flags().IntVar(&mo.MaxConns, "max-conns", 16, "with --measure: largest pool tried")
+	cmd.Flags().DurationVar(&mo.RunTime, "run-time", 3*time.Second, "with --measure: measured time of each run")
+	cmd.Flags().DurationVar(&mo.Warmup, "warmup", time.Second, "with --measure: warm-up before each run")
+	cmd.Flags().IntVar(&mo.Rounds, "rounds", 3, "with --measure: rounds over every setting tried")
+	cmd.Flags().DurationVar(&mo.MaxTime, "max-time", 5*time.Minute, "with --measure: limit on the whole measurement")
 	configFlags(cmd)
 	registerEnumCompletion(cmd, "goal", "balanced", "throughput", "latency", "small")
 	registerEnumCompletion(cmd, "format", "text", "json")

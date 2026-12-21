@@ -158,11 +158,13 @@ func TestOldFlagsNameTheirReplacement(t *testing.T) {
 
 func TestTuneFlagsRejected(t *testing.T) {
 	for args, want := range map[string]string{
-		"tune --goal fast":    `unknown goal "fast"`,
-		"tune --format yaml":  `--format "yaml": want text or json`,
-		"tune --db-cpus -1":   "must not be negative",
-		"tune --replicas -2":  "must not be negative",
-		"tune extra-argument": "unknown command",
+		"tune --goal fast":              `unknown goal "fast"`,
+		"tune --format yaml":            `--format "yaml": want text or json`,
+		"tune --db-cpus -1":             "must not be negative",
+		"tune --replicas -2":            "must not be negative",
+		"tune extra-argument":           "unknown command",
+		"tune --role app":               "--role and --claims apply to --measure",
+		"tune --measure /nonexistent/x": "no such file or directory",
 	} {
 		cmd := rootCmd()
 		cmd.SetArgs(strings.Fields(args))
