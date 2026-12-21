@@ -65,6 +65,9 @@ type Operation struct {
 	Built *schema.Built
 
 	introBytes int64
+	// sequential keeps the root fields on one connection whatever
+	// Options.ParallelFields says.
+	sequential bool
 	// inc is the incremental delivery plan, nil when the operation has
 	// nothing to deliver incrementally.
 	inc *incPlan
@@ -230,6 +233,10 @@ type Options struct {
 	// check that fields sharing a response key can be merged; 0 means
 	// DefaultMaxFieldComparisons.
 	MaxFieldComparisons int
+	// ParallelFields is the most root fields of one query that run at the
+	// same time, each on a connection of its own (see parallelTx); below 2
+	// they run one after another.
+	ParallelFields int
 	// Incremental configures the defer and stream directives.
 	Incremental IncrementalOptions
 	// Metrics records database operations, compile time and the product
@@ -247,6 +254,9 @@ type Executor struct {
 	Opts    Options
 
 	docs *docCache
+	// serverIsolation caches the server's default_transaction_isolation
+	// (see queryIsolation).
+	serverIsolation atomic.Pointer[pgx.TxIsoLevel]
 	// queryTx replaces pgexec.QueryTx in tests.
 	queryTx func(ctx context.Context, db pgexec.ConnAcquirer, opts pgexec.TxOptions, id pgexec.Identity, stmts ...pgexec.Stmt) error
 	// runTx replaces pgexec.RunTx for incremental delivery and partial
@@ -352,6 +362,7 @@ func (e *Executor) ExecuteFields(ctx context.Context, op *Operation, fields []*a
 	}
 	q := *op
 	q.Type = ast.Query
+	q.sequential = true
 	q.Definition = &ast.OperationDefinition{
 		Operation:           ast.Query,
 		Name:                op.Definition.Name,
@@ -555,8 +566,9 @@ func (e *Executor) executeOperation(ctx context.Context, op *Operation, res *Res
 	needTx := op.ForceTx || op.Partial || op.StatementTimeout > 0 ||
 		e.Opts.TxPerRequest || op.Type == ast.Mutation ||
 		op.Role != "" || len(op.Claims) > 0 || len(op.Settings) > 0 || e.Opts.ClaimsJSONSetting != ""
-	if needTx {
-		e.executeTx(ctx, op, rootFields, res)
+	parallel := e.mayRunParallel(op, rootFields)
+	if needTx || parallel {
+		e.executeTx(ctx, op, rootFields, parallel, res)
 		return
 	}
 	for _, f := range rootFields {
@@ -592,6 +604,8 @@ type txField struct {
 	// scanned reports whether the current attempt read the statement's
 	// result.
 	scanned bool
+	// raw is the data column parallelTx read.
+	raw []byte
 }
 
 // executeTx runs a transactional operation. Every root field is compiled
@@ -606,8 +620,10 @@ type txField struct {
 // a mutation field fails, the fields after it must not run at all, and a
 // batch would already have sent them. So does an operation with a field
 // compiled to a statement pair (compile.Statement.Then), whose second
-// statement takes the first one's result.
-func (e *Executor) executeTx(ctx context.Context, op *Operation, rootFields []*ast.Field, res *Result) {
+// statement takes the first one's result. With parallel set (see
+// mayRunParallel) a query's statements may run on several connections
+// instead of as one batch (see parallelTx).
+func (e *Executor) executeTx(ctx context.Context, op *Operation, rootFields []*ast.Field, parallel bool, res *Result) {
 	mutation := op.Type == ast.Mutation
 	partial := mutation && op.Partial
 	fields := make([]txField, 0, len(rootFields))
@@ -635,6 +651,9 @@ func (e *Executor) executeTx(ctx context.Context, op *Operation, rootFields []*a
 	}
 	if (mutation && stmts > 1) || then {
 		e.interactiveTx(ctx, op, fields, res)
+		return
+	}
+	if parallel && stmts > 1 && e.parallelTx(ctx, op, fields, stmts, res) {
 		return
 	}
 	e.batchTx(ctx, op, fields, stmts, res)

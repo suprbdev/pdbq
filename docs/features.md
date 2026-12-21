@@ -188,6 +188,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] Queries transaction-free unless RLS context requires one
 - [x] Plugins can force a transaction (`op.ForceTx`)
 - [x] Transactions sent as one pipelined batch (identity, root field statements, commit): one round trip for queries, two for single-statement mutations; a query field's database error re-runs the query with a savepoint per root field, so the other fields keep their values; multi-statement mutations (and custom mutations whose payload is read by a second statement) run statement by statement
+- [x] Opt-in parallel root fields for queries: each on its own connection while the pool has free ones, sharing one snapshot at repeatable read (`transactions.parallel_fields`) — see [Deployment](deployment.md#parallel-root-fields)
 - [x] Isolation level config (read_committed / repeatable_read / serializable)
 - [x] Statement timeout per connection (`database.statement_timeout`)
 - [x] PG error → GraphQL error mapping with `errors.detail: dev|prod` (constraint violations pass through in prod, internals sanitized)

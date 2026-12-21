@@ -439,6 +439,7 @@ func (a *App) executor(built *schema.Built, instruments *exec.Metrics) *exec.Exe
 		TxPerRequest:               a.Config.TX.PerRequest,
 		PartialMutations:           a.Config.TX.Partial.Enabled,
 		PartialMaxItems:            a.Config.TX.Partial.MaxItems,
+		ParallelFields:             a.Config.TX.ParallelFields,
 		TxRetries:                  a.Config.TX.MaxRetries,
 		Isolation:                  iso,
 		ClaimsPrefix:               a.Config.Claims.Prefix,
