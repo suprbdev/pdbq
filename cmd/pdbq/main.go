@@ -24,6 +24,7 @@ import (
 	"github.com/suprbdev/pdbcore/maxprocs"
 	"github.com/suprbdev/pdbcore/memlimit"
 	"github.com/suprbdev/pdbcore/pgexec"
+	"github.com/suprbdev/pdbcore/tune"
 	"github.com/suprbdev/pdbq"
 	"github.com/suprbdev/pdbq/internal/config"
 	"github.com/suprbdev/pdbq/internal/exec"
@@ -177,7 +178,7 @@ func rootCmd() *cobra.Command {
 	}
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return config.ExplainFlagError(err) })
 	root.PersistentFlags().String("config", "", "path to config file (default: ./pdbq.yaml if present)")
-	root.AddCommand(serveCmd(), queryCmd(), schemaCmd(), configCmd(), pluginsCmd())
+	root.AddCommand(serveCmd(), queryCmd(), schemaCmd(), configCmd(), pluginsCmd(), tuneCmd())
 	return root
 }
 
@@ -487,6 +488,52 @@ func configCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(initCmd, validate, example)
+	return cmd
+}
+
+func tuneCmd() *cobra.Command {
+	var goal, format string
+	var dbCPUs, replicas int
+	cmd := &cobra.Command{
+		Use:   "tune",
+		Short: "Suggest server settings for this environment and a goal (read-only)",
+		Long: `Suggest values for database.max_conns, transactions.parallel_fields,
+incremental.max_responses, GOMAXPROCS, GOGC, GOMEMLIMIT and jit from the
+container's limits, the configuration and the database's connection limits.
+Run it where the server runs (docker exec <container> pdbq tune). It writes
+no file and changes nothing in the database.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			g, err := tune.ParseGoal(goal)
+			if err != nil {
+				return err
+			}
+			if format != "text" && format != "json" {
+				return fmt.Errorf("--format %q: want text or json", format)
+			}
+			if dbCPUs < 0 || replicas < 0 {
+				return errors.New("--db-cpus and --replicas must not be negative")
+			}
+			cfg, err := loadConfig(cmd)
+			if err != nil {
+				return err
+			}
+			app := pdbq.New(cfg)
+			defer app.Close()
+			r := app.Tune(signalContext(), pdbq.TuneOptions{Goal: g, DBCPUs: dbCPUs, Replicas: replicas})
+			if format == "json" {
+				return r.WriteJSON(cmd.OutOrStdout())
+			}
+			return r.WriteText(cmd.OutOrStdout(), "pdbq")
+		},
+	}
+	cmd.Flags().StringVar(&goal, "goal", "balanced", "what to aim for: balanced, throughput, latency or small")
+	cmd.Flags().IntVar(&dbCPUs, "db-cpus", 0, "CPU cores (vCPUs) of the database server; assumed 4 when not given")
+	cmd.Flags().IntVar(&replicas, "replicas", 0, "pdbq instances sharing the database; assumed 1 when not given")
+	cmd.Flags().StringVar(&format, "format", "text", "output format: text or json")
+	configFlags(cmd)
+	registerEnumCompletion(cmd, "goal", "balanced", "throughput", "latency", "small")
+	registerEnumCompletion(cmd, "format", "text", "json")
 	return cmd
 }
 

@@ -18,6 +18,13 @@ becomes the release notes of the next tag.
   reserved connections and the login role's connection limit, and warns when
   the pool is larger than they allow (#192).
 - `docs/deployment.md`: how to size `database.max_conns`.
+- `pdbq tune` suggests `database.max_conns`, `transactions.parallel_fields`,
+  `incremental.max_responses`, `GOMAXPROCS`, `GOGC`, `GOMEMLIMIT` and `jit` for a
+  goal (`balanced`, `throughput`, `latency` or `small`) from the container's
+  limits, the configuration, the database's connection limits and the given
+  `--db-cpus` and `--replicas`, each with its reason; `--format json` for
+  scripts. It changes nothing. `App.Tune` returns the same report (#193). See
+  [CLI](docs/cli.md#pdbq-tune).
 
 ## [1.8.0] - 2026-12-21
 

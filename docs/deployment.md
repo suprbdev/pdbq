@@ -196,6 +196,9 @@ the authenticated subject gives fairer budgets than IP alone.
 
 ## Performance tuning
 
+`pdbq tune` suggests values for the settings below from the container, the
+configuration and the database, for a goal ([cli.md](cli.md#pdbq-tune)).
+
 - **Connection pool (`database.max_conns`).** The pool, not the CPU of
   pdbq, limits most deployments: each running request holds a connection, and
   the default of 10 keeps at most 10 database cores busy per instance. Size it
