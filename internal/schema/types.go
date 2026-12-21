@@ -18,7 +18,7 @@ const (
 	KindColumn           FieldKind = "column"
 	KindCompositeField   FieldKind = "composite_field"   // attribute of a composite value, or column of a nested row value
 	KindRelationForward  FieldKind = "relation_forward"  // many-to-one: FK on this table (a connection for a PERIOD FK)
-	KindRelationBackward FieldKind = "relation_backward" // one-to-many: FK on the other table
+	KindRelationBackward FieldKind = "relation_backward" // one-to-many: FK on the other table (an object when FieldMeta.Single)
 	KindListQuery        FieldKind = "list_query"
 	KindConnectionQuery  FieldKind = "connection_query"
 	KindRowByKey         FieldKind = "row_by_key"
@@ -142,7 +142,19 @@ type FieldMeta struct {
 	Column     *introspect.Column     // for KindColumn
 	KeyColumns []string               // lookup / update / delete key
 	FK         *introspect.ForeignKey // for relations
-	Function   *introspect.Function
+	// Single marks a KindRelationBackward field selecting the only row that
+	// can reference the parent as an object rather than a connection (see
+	// [Builder.BackwardRelation]).
+	Single   bool
+	Function *introspect.Function
+	// Paged is set on a KindFunction or KindComputed field of a
+	// set-returning function whose first and offset arguments page the rows
+	// the function returns; they are not parameters of the function.
+	Paged bool
+	// Connection is set on a Paged field declared as a connection over the
+	// table whose rows the function returns: its after and filter arguments
+	// apply to those rows too.
+	Connection bool
 	// CostMultiplier overrides the executor's page-size fan-out assumption for
 	// this field (the @costMultiplier smart comment). Zero means "no override":
 	// the cost estimator falls back to the requested first/last. It exists
@@ -405,6 +417,9 @@ type OrderRelation struct {
 	// referencing rows (MIN for ASC values, MAX for DESC).
 	Forward bool
 	FK      *introspect.ForeignKey
+	// Single marks a reverse relation to at most one row (see
+	// [Builder.BackwardRelation]); the subquery selects Column from it.
+	Single bool
 	// Table is the related table the subquery scans.
 	Table *introspect.Table
 	// Column is the sort column on Table.
@@ -413,6 +428,9 @@ type OrderRelation struct {
 	// (aggregates plugin) instead of MIN/MAX of Column.
 	Aggregate *Aggregate
 }
+
+// ToOne reports whether the relation leads to at most one row.
+func (r *OrderRelation) ToOne() bool { return r.Single || r.Forward && r.FK.ReferencesOne() }
 
 // FilterRelation binds a relation filter field to the catalog.
 type FilterRelation struct {
@@ -423,6 +441,9 @@ type FilterRelation struct {
 	// the field takes a {some|none|every} wrapper over Table's filter.
 	Forward bool
 	FK      *introspect.ForeignKey
+	// Single marks a reverse relation to at most one row (see
+	// [Builder.BackwardRelation]); the field takes Table's filter directly.
+	Single bool
 	// Table is the related table the EXISTS subquery scans.
 	Table *introspect.Table
 	// FilterType is Table's <Type>Filter input name.
@@ -432,6 +453,10 @@ type FilterRelation struct {
 	// (NOT) EXISTS over the relation join.
 	Exists bool
 }
+
+// ToOne reports whether the relation leads to at most one row, so its field
+// takes Table's filter directly.
+func (r *FilterRelation) ToOne() bool { return r.Single || r.Forward && r.FK.ReferencesOne() }
 
 // Input is an input object type.
 type Input struct {

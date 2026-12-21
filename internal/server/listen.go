@@ -238,16 +238,24 @@ func (st *listenStream) resolve(payload *string) *exec.Result {
 
 	out := &exec.Result{}
 	out.Set(st.field.Alias, b.Bytes())
-	for _, e := range res.Errors {
-		cp := *e
-		if len(cp.Path) > 0 {
-			if name, ok := cp.Path[0].(ast.PathName); ok {
+	eventPath := func(p ast.Path) ast.Path {
+		if len(p) > 0 {
+			if name, ok := p[0].(ast.PathName); ok {
 				if prefix, ok := paths[string(name)]; ok {
-					cp.Path = append(slices.Clone(prefix), cp.Path[1:]...)
+					return append(slices.Clone(prefix), p[1:]...)
 				}
 			}
 		}
+		return p
+	}
+	for _, e := range res.Errors {
+		cp := *e
+		cp.Path = eventPath(cp.Path)
 		out.Errors = append(out.Errors, &cp)
+	}
+	for _, t := range res.Truncations() {
+		t.Path = eventPath(t.Path)
+		out.AddTruncations(t)
 	}
 	return out
 }

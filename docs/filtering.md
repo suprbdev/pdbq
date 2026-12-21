@@ -59,6 +59,55 @@ An empty filter object (`{}`, or one whose fields are all `null`) matches
 every row. An `or` list containing one therefore matches every row too, and
 an `and` list ignores it.
 
+## Relations to a single row
+
+When the columns of a foreign key are themselves a primary key or a unique
+constraint, at most one row can reference a parent: the usual layout of
+profiles, extension tables and cached per-row values.
+
+```sql
+create table profiles (user_id int primary key references users, bio text);
+```
+
+By default the backward relation is a connection like any other
+(`profilesByUserId { nodes { bio } }`). With `schema.single_relations: true`
+it is a nullable object with a singular name, as in PostGraphile, and its
+filter takes the child's filter without `some` / `none` / `every`:
+
+```graphql
+{
+  allUsers(
+    filter: {profileByUserId: {bio: {startsWith: "a"}}}
+    orderBy: [PROFILE_BY_USER_ID__BIO_ASC]
+  ) {
+    nodes { email profileByUserId { bio } }
+  }
+}
+```
+
+- The key must have exactly the foreign key's columns, in any order. A unique
+  index without a constraint (partial ones included), a `WITHOUT OVERLAPS` key
+  and a `PERIOD` foreign key do not count: those relations stay connections.
+  A logical `@primaryKey` or `@unique` smart comment does count.
+- `profileByUserIdExists` works as on every relation. To match users without
+  a matching profile, wrap the filter in `not`.
+- With [`simple_names`](plugins.md) the name is the singular table name
+  (`profile`) when the child has one foreign key to the parent.
+  `@foreignFieldName` sets the exact name in either form.
+- `@omit many` hides the relation in either form.
+- The relation has no relational [aggregates](aggregates.md), and
+  `limits.max_cost` counts it as one row, so `@costMultiplier` has no effect
+  on it.
+- Nested mutation inputs follow the new name; their operations still take
+  lists.
+- A unique foreign key from a table to itself gives both directions the same
+  default name (`stepByNextId`), which is a schema build error: name the
+  backward one with `@foreignFieldName`. `simple_names` avoids the clash when
+  the column ends in `_id`.
+
+The setting changes existing fields, so it is off by default. Turn it on when
+clients can move from `profilesByUserId { nodes { … } }` to `profileByUserId { … }`.
+
 ## The condition shorthand
 
 Every table also gets a `<Type>Condition` input — the zero-ceremony

@@ -3,6 +3,7 @@ package compile
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/vektah/gqlparser/v2/ast"
@@ -217,9 +218,16 @@ func (s *stmt) function(meta *schema.FieldMeta, f *ast.Field) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if meta.Connection {
+		return s.functionConnection(s.c.Built.Catalog.Table(fn.ReturnTypeSchema, fn.ReturnType), f, call, 1)
+	}
 	shape, comp := s.fnResultShape(fn, f.SelectionSet)
 
 	if fn.ReturnsSet {
+		page, err := s.setPage(f, meta.Paged)
+		if err != nil {
+			return "", err
+		}
 		switch shape {
 		case fnRows:
 			alias := s.alias("t")
@@ -227,21 +235,19 @@ func (s *stmt) function(meta *schema.FieldMeta, f *ast.Field) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			sub := s.alias("s")
-			return fmt.Sprintf("SELECT coalesce(json_agg(%s.data), '[]'::json) AS data\nFROM (\n%s\n) AS %s",
-				sub, indent(fmt.Sprintf("SELECT %s AS data\nFROM %s AS %s%s\nLIMIT %d", jsonExpr, call, alias, joinLaterals(laterals), s.maxPageSize)), sub), nil
+			return s.setRows(page, call, alias, jsonExpr, laterals), nil
 		case fnComposite:
 			expr, err := s.fnCompositeJSON("__v.v", fn, comp, f.SelectionSet, 1)
 			if err != nil {
 				return "", err
 			}
-			return fmt.Sprintf("SELECT coalesce(json_agg(%s), '[]'::json) AS data FROM (SELECT %s AS v LIMIT %d) AS __v", expr, call, s.maxPageSize), nil
+			return s.setValues(page, fn, shape, call, "__v", expr), nil
 		}
-		value, err := s.fnValueJSON("__v", fn, f)
+		value, err := s.fnValueJSON("__v.v", fn, f)
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("SELECT coalesce(json_agg(%s), '[]'::json) AS data FROM (SELECT __v FROM %s AS __v LIMIT %d) AS __v(__v)", value, call, s.maxPageSize), nil
+		return s.setValues(page, fn, shape, call, "__v", value), nil
 	}
 	switch shape {
 	case fnRows:
@@ -307,7 +313,7 @@ func (s *stmt) functionMutation(meta *schema.FieldMeta, f *ast.Field) (string, e
 		alias := s.alias("t")
 		from := fmt.Sprintf("%s AS %s", call, alias)
 		if fn.ReturnsSet {
-			from = fmt.Sprintf("(SELECT * FROM %s LIMIT %d) AS %s", call, s.maxPageSize, alias)
+			from = fmt.Sprintf("(SELECT * FROM %s LIMIT %d) AS %s", call, s.maxPageSize+1, alias)
 		}
 		first = fmt.Sprintf("SELECT coalesce(json_agg(%s::text), '[]'::json) AS data\nFROM %s", alias, from)
 		second, err = then.functionRowsPayload(fn, table, f, payloadType, fields)
@@ -325,13 +331,14 @@ func (s *stmt) functionMutation(meta *schema.FieldMeta, f *ast.Field) (string, e
 	if err != nil {
 		return "", err
 	}
+	then.cuts = then.cuts || s.cuts
 	if err := then.err(); err != nil {
 		return "", err
 	}
 	if second, err = then.resolveRanks(second); err != nil {
 		return "", err
 	}
-	s.then = &Statement{SQL: second, Args: then.args[1:]}
+	s.then = &Statement{SQL: second, Args: then.args[1:], CutAt: then.cutAt()}
 	return first, nil
 }
 
@@ -447,8 +454,9 @@ func (s *stmt) functionRowsPayload(fn *introspect.Function, t *introspect.Table,
 			}
 			rows, r := s.returnedRows(t, rowAlias, true)
 			agg := s.alias("s")
-			pairs = append(pairs, key, fmt.Sprintf("(SELECT coalesce(json_agg(%s.data ORDER BY %s.n), '[]'::json) FROM (\n%s\n) AS %s)",
-				agg, agg, indent(fmt.Sprintf("SELECT %s AS data, %s.n\nFROM %s%s", jsonExpr, r, rows, joinLaterals(lats))), agg))
+			s.cuts = true
+			pairs = append(pairs, key, fmt.Sprintf("(SELECT coalesce(json_agg(%s ORDER BY %s.n), '[]'::json) FROM (\n%s\n) AS %s)",
+				cutItem(agg+".data", agg, strconv.Itoa(s.maxPageSize)), agg, indent(fmt.Sprintf("SELECT %s AS data, %s.n\nFROM %s%s", jsonExpr, r, rows, joinLaterals(lats))), agg))
 		case schema.KindPayloadEdge:
 			expr, lats, err := s.payloadEdge(t, sub, alias)
 			if err != nil {
@@ -530,6 +538,11 @@ func (s *stmt) functionPayload(fn *introspect.Function, call string, f *ast.Fiel
 	var laterals []string
 	switch {
 	case fn.ReturnsSet:
+		page, err := s.setPage(resultField, false)
+		if err != nil {
+			return "", err
+		}
+		var list string
 		switch shape {
 		case fnRows:
 			rowAlias := s.alias("t")
@@ -537,22 +550,21 @@ func (s *stmt) functionPayload(fn *introspect.Function, call string, f *ast.Fiel
 			if err != nil {
 				return "", err
 			}
-			sub := s.alias("s")
-			from = fmt.Sprintf("(SELECT coalesce(json_agg(%s.data), '[]'::json) AS data FROM (\n%s\n) AS %s) AS __agg",
-				sub, indent(fmt.Sprintf("SELECT %s AS data\nFROM %s AS %s%s\nLIMIT %d", jsonExpr, call, rowAlias, joinLaterals(lats), s.maxPageSize)), sub)
+			list = s.setRows(page, call, rowAlias, jsonExpr, lats)
 		case fnComposite:
 			expr, err := s.fnCompositeJSON("__v.v", fn, comp, resultSel, 1)
 			if err != nil {
 				return "", err
 			}
-			from = fmt.Sprintf("(SELECT coalesce(json_agg(%s), '[]'::json) AS data FROM (SELECT %s AS v LIMIT %d) AS __v) AS __agg", expr, call, s.maxPageSize)
+			list = s.setValues(page, fn, shape, call, "__v", expr)
 		default:
-			value, err := s.fnValueJSON("__v", fn, resultField)
+			value, err := s.fnValueJSON("__v.v", fn, resultField)
 			if err != nil {
 				return "", err
 			}
-			from = fmt.Sprintf("(SELECT coalesce(json_agg(%s), '[]'::json) AS data FROM (SELECT __v FROM %s AS __v LIMIT %d) AS __v(__v)) AS __agg", value, call, s.maxPageSize)
+			list = s.setValues(page, fn, shape, call, "__v", value)
 		}
+		from = "(\n" + indent(list) + "\n) AS __agg"
 		resultExpr = "__agg.data"
 	case row != nil || shape == fnRows:
 		alias = s.alias("t")
@@ -641,8 +653,21 @@ func (s *stmt) computedJSON(meta *schema.FieldMeta, f *ast.Field, alias string, 
 	if err != nil {
 		return "", err
 	}
+	if meta.Connection {
+		body, err := s.functionConnection(s.c.Built.Catalog.Table(fn.ReturnTypeSchema, fn.ReturnType), f, call, depth)
+		if err != nil {
+			return "", err
+		}
+		return "(\n" + indent(body) + "\n)", nil
+	}
 	ret := s.fnReturnColumn(fn)
 	shape, comp := s.fnResultShape(fn, f.SelectionSet)
+	var page setPage
+	if fn.ReturnsSet {
+		if page, err = s.setPage(f, meta.Paged); err != nil {
+			return "", err
+		}
+	}
 	switch shape {
 	case fnRows:
 		rowAlias := s.alias("t")
@@ -654,11 +679,7 @@ func (s *stmt) computedJSON(meta *schema.FieldMeta, f *ast.Field, alias string, 
 			return fmt.Sprintf("(SELECT %s FROM %s AS %s%s WHERE NOT (%s IS NULL) LIMIT 1)",
 				jsonExpr, call, rowAlias, joinLaterals(laterals), rowAlias), nil
 		}
-		sub := s.alias("s")
-		return fmt.Sprintf("(SELECT coalesce(json_agg(%s.data), '[]'::json) FROM (\n%s\n) AS %s)",
-			sub,
-			indent(fmt.Sprintf("SELECT %s AS data\nFROM %s AS %s%s\nLIMIT %d", jsonExpr, call, rowAlias, joinLaterals(laterals), s.maxPageSize)),
-			sub), nil
+		return "(" + s.setRows(page, call, rowAlias, jsonExpr, laterals) + ")", nil
 	case fnComposite:
 		sub := s.alias("c")
 		expr, err := s.fnCompositeJSON(sub+".v", fn, comp, f.SelectionSet, depth)
@@ -666,7 +687,7 @@ func (s *stmt) computedJSON(meta *schema.FieldMeta, f *ast.Field, alias string, 
 			return "", err
 		}
 		if fn.ReturnsSet {
-			return fmt.Sprintf("(SELECT coalesce(json_agg(%s), '[]'::json) FROM (SELECT %s AS v LIMIT %d) AS %s)", expr, call, s.maxPageSize, sub), nil
+			return "(" + s.setValues(page, fn, shape, call, sub, expr) + ")", nil
 		}
 		return fmt.Sprintf("(SELECT %s FROM (SELECT %s AS v) AS %s)", expr, call, sub), nil
 	}
@@ -682,8 +703,7 @@ func (s *stmt) computedJSON(meta *schema.FieldMeta, f *ast.Field, alias string, 
 		case !ok:
 			value = s.exprJSON(elem+".v", ret)
 		}
-		return fmt.Sprintf("(SELECT coalesce(json_agg(%s), '[]'::json) FROM (SELECT * FROM %s AS %s(v) LIMIT %d) AS %s)",
-			value, call, elem, s.maxPageSize, elem), nil
+		return "(" + s.setValues(page, fn, shape, call, elem, value) + ")", nil
 	}
 	if typed {
 		return s.typedGeometrySQL(call, gt, f.SelectionSet, depth)

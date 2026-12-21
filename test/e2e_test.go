@@ -2207,7 +2207,7 @@ func TestFunctionCalls(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, want := range []string{
-			"postTitles: [PostTitlesRecord!]!", "type PostStatsRecord {", "n: Int\n",
+			"postTitles(first: Int, offset: Int): [PostTitlesRecord!]!", "type PostStatsRecord {", "n: Int\n",
 			"Optional; defaults to `'Hello'::text` when omitted.",
 		} {
 			if !strings.Contains(string(sdl), want) {

@@ -655,7 +655,7 @@ func TestTypedGeometryFunctionOutputsOffIsIdentical(t *testing.T) {
 	if off := sdl(func(s *Settings) { s.TypedGeometry = false }); off != def {
 		t.Error("typed_geometry: false changed the schema")
 	}
-	for _, want := range []string{"  centroid: GeoJSON\n", "makePoint: GeoJSON", "gridPoints: [GeoJSON!]!", "  spot: GeoJSON\n"} {
+	for _, want := range []string{"  centroid: GeoJSON\n", "makePoint: GeoJSON", "gridPoints(first: Int, offset: Int): [GeoJSON!]!", "  spot: GeoJSON\n"} {
 		if !strings.Contains(def, want) {
 			t.Errorf("default SDL missing %q", want)
 		}

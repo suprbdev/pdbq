@@ -27,7 +27,7 @@ type subsFixture struct {
 	db  *pgx.Conn
 }
 
-func subsServer(t *testing.T) *subsFixture {
+func subsServer(t *testing.T, mutate ...func(*config.Config)) *subsFixture {
 	t.Helper()
 	url := os.Getenv("PDBQ_TEST_DATABASE_URL")
 	if url == "" {
@@ -40,6 +40,9 @@ func subsServer(t *testing.T) *subsFixture {
 	cfg.Errors.Detail = "dev"
 	cfg.Subscriptions.Enabled = true
 	cfg.Subscriptions.Keepalive = 0
+	for _, m := range mutate {
+		m(&cfg)
+	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}

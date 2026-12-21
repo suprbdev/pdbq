@@ -155,6 +155,7 @@ and delegates everything else to `next`:
 | `userByAuthor`, `userByOrgIdAndUserId` (any other FK) | same |
 | `postsByAuthorId` (`posts` has one FK to `users`) | `posts` |
 | `transfersByFromId` (`transfers` has several FKs to `users`) | same |
+| `profileByUserId` (`schema.single_relations`, `profiles` has one FK to `users`) | `profile` |
 
 The names come from the schema's shape alone. It also implements
 `CatalogHook`, not to change the catalog but to capture it, so it can count
@@ -196,6 +197,11 @@ pattern: the plugin implements only `SchemaHook`, yet changes compiled SQL.
   temporal (`PERIOD`) foreign key; such a key may reference several rows
   (`ForeignKey.ReferencesOne()` is false), so it gets the reverse-relation
   shapes (see [Temporal keys](temporal.md)).
+- Backward relation names come from `Builder.BackwardRelation`, which also
+  reports whether the relation is a single object (`schema.single_relations`
+  over a unique foreign key). It inflects `KindRelationBackward`, or
+  `KindRelationBackwardOne` for a single object, which gets the
+  forward-relation shapes.
 
 The halves toggle independently:
 `plugins.settings.advanced_filters.relations` and `...computed` (both default

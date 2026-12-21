@@ -6,11 +6,11 @@ LIMIT 1
 -- args: [2]
 
 -- field: postTitles
-SELECT coalesce(json_agg(__s_2.data), '[]'::json) AS data
+SELECT coalesce(json_agg(CASE WHEN __s_2.n > 100 THEN '{  "pdbqCut":true  }'::json ELSE __s_2.data END), '[]'::json) AS data
 FROM (
-  SELECT json_build_object('id', __t_1."id", 'title', __t_1."title") AS data
+  SELECT json_build_object('id', __t_1."id", 'title', __t_1."title") AS data, row_number() OVER () AS n
   FROM "public"."post_titles"() AS __t_1
-  LIMIT 100
+  LIMIT 101
 ) AS __s_2
 -- args: null
 

@@ -474,22 +474,37 @@ func (s *stmt) forwardRelation(meta *schema.FieldMeta, f *ast.Field, parentAlias
 	if !meta.FK.ReferencesOne() {
 		return s.relationConnection(ref, f, s.fkJoinSQL(meta.FK, parentAlias, "%%ALIAS%%", true), depth)
 	}
+	return s.relationRow(ref, f, func(alias string) string {
+		return s.fkJoinSQL(meta.FK, parentAlias, alias, true)
+	}, depth)
+}
+
+// relationRow compiles a to-one relation over t as a lateral join fetching
+// the related row's JSON; join renders the predicate correlating the row at
+// the given alias to the current row.
+func (s *stmt) relationRow(t *introspect.Table, f *ast.Field, join func(alias string) string, depth int) (string, string, error) {
 	alias := s.alias("t")
-	jsonExpr, laterals, err := s.rowJSON(ref, f.SelectionSet, alias, depth)
+	jsonExpr, laterals, err := s.rowJSON(t, f.SelectionSet, alias, depth)
 	if err != nil {
 		return "", "", err
 	}
 	latAlias := s.alias("l")
 	lat := fmt.Sprintf("LEFT JOIN LATERAL (\n%s\n) AS %s ON true",
 		indent(fmt.Sprintf("SELECT %s AS data\nFROM %s AS %s%s\nWHERE %s\nLIMIT 1",
-			jsonExpr, s.sourceRef(ref, alias), alias, joinLaterals(laterals), s.fkJoinSQL(meta.FK, parentAlias, alias, true))),
+			jsonExpr, s.sourceRef(t, alias), alias, joinLaterals(laterals), join(alias))),
 		latAlias)
 	return latAlias + ".data", lat, nil
 }
 
 // backwardRelation compiles a one-to-many field as a nested connection: a
-// lateral join whose subquery aggregates the child connection JSON.
+// lateral join whose subquery aggregates the child connection JSON. A
+// relation to at most one row (meta.Single) compiles to that row's object.
 func (s *stmt) backwardRelation(meta *schema.FieldMeta, f *ast.Field, parentAlias string, depth int) (string, string, error) {
+	if meta.Single {
+		return s.relationRow(meta.Table, f, func(alias string) string {
+			return s.fkJoinSQL(meta.FK, alias, parentAlias, false)
+		}, depth)
+	}
 	return s.relationConnection(meta.Table, f, s.fkJoinSQL(meta.FK, "%%ALIAS%%", parentAlias, false), depth)
 }
 
@@ -497,7 +512,7 @@ func (s *stmt) backwardRelation(meta *schema.FieldMeta, f *ast.Field, parentAlia
 // whose subquery aggregates the connection JSON; cond correlates t's rows
 // (the %%ALIAS%% placeholder) to the current row.
 func (s *stmt) relationConnection(t *introspect.Table, f *ast.Field, cond string, depth int) (string, string, error) {
-	body, err := s.connectionJSON(t, f, cond, depth)
+	body, err := s.connectionJSON(rowSource{table: t}, f, cond, depth)
 	if err != nil {
 		return "", "", err
 	}
@@ -508,7 +523,7 @@ func (s *stmt) relationConnection(t *introspect.Table, f *ast.Field, cond string
 
 // connectionQuery compiles a root Relay connection field.
 func (s *stmt) connectionQuery(meta *schema.FieldMeta, f *ast.Field) (string, error) {
-	return s.connectionJSON(meta.Table, f, "", 1)
+	return s.connectionJSON(rowSource{table: meta.Table}, f, "", 1)
 }
 
 // connectionJSON compiles a Relay connection selection into a complete
@@ -529,7 +544,12 @@ func (s *stmt) connectionQuery(meta *schema.FieldMeta, f *ast.Field) (string, er
 // relation laterals join onto that page, so they run once per returned row
 // rather than for every row the sort reads. LIMIT is a literal, which lets
 // PostgreSQL reuse a generic plan for the prepared statement.
-func (s *stmt) connectionJSON(t *introspect.Table, f *ast.Field, extraCond string, depth int) (string, error) {
+//
+// A function's rows (src.call) always page by offset, in the function's
+// order, and fetch limit+1 rows like keyset pages instead of counting them
+// all for pageInfo.
+func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, depth int) (string, error) {
+	t := src.table
 	typeName := s.c.Built.TypeForTable[t.Schema+"."+t.Name]
 	connType := typeName + "Connection"
 	plan, err := s.planPage(t, f, typeName)
@@ -550,8 +570,17 @@ func (s *stmt) connectionJSON(t *introspect.Table, f *ast.Field, extraCond strin
 		plan.predKeyset = false
 	}
 
+	if src.call != "" {
+		if plan.predKeyset && plan.hasAfter {
+			return "", errCursor("cursor is not one of field %s", f.Name)
+		}
+		plan.emitKeyset = false
+		plan.predKeyset = false
+	}
+	probe := plan.predKeyset || src.call != ""
+
 	fields := s.expandFor(f.SelectionSet, connType)
-	separate, err := s.windowConnection(t, f, fields, &plan, extraCond, depth)
+	separate, err := s.windowConnection(src, f, fields, &plan, extraCond, depth)
 	if err != nil {
 		return "", err
 	}
@@ -608,7 +637,10 @@ func (s *stmt) connectionJSON(t *introspect.Table, f *ast.Field, extraCond strin
 	if plan.emitKeyset && (wantEdges || wantPageInfo) {
 		selectCols = append(selectCols, nodeIDSQL(typeName, t, alias)+" AS __cursor")
 	}
-	terms := reorderForDistinct(s.orderTerms(t, f, alias), dcols)
+	var terms []orderTerm
+	if src.call == "" {
+		terms = reorderForDistinct(s.orderTerms(t, f, alias), dcols)
+	}
 	// __rn must number rows in the emitted order, so the window carries the
 	// same ORDER BY as the scan: a bare OVER () is evaluated below the sort
 	// node and would follow plan-dependent scan order instead.
@@ -647,9 +679,9 @@ func (s *stmt) connectionJSON(t *introspect.Table, f *ast.Field, extraCond strin
 	}
 	order := s.renderOrder(t, terms, alias, plan.reversed)
 	limit := ""
-	trimParam := "" // placeholder trimming the +1 detection row (keyset mode)
+	trimParam := "" // placeholder trimming the +1 detection row (probe)
 	if plan.limit >= 0 {
-		if plan.predKeyset {
+		if probe {
 			limit = "\nLIMIT " + strconv.Itoa(plan.limit+1)
 		} else {
 			limit = "\nLIMIT " + strconv.Itoa(plan.limit)
@@ -679,14 +711,14 @@ func (s *stmt) connectionJSON(t *introspect.Table, f *ast.Field, extraCond strin
 			refs = append(refs, alias+"."+quoteIdent(c))
 		}
 		page := fmt.Sprintf("SELECT %s\nFROM %s AS %s%s%s%s%s",
-			strings.Join(append(refs, rn), ", "), s.sourceRef(t, alias), alias, where, order, limit, pageOffset)
+			strings.Join(append(refs, rn), ", "), s.from(src, alias), alias, where, order, limit, pageOffset)
 		selectCols = append(selectCols, alias+"."+rnName)
 		inner = fmt.Sprintf("SELECT %s\nFROM (\n%s\n) AS %s%s",
 			strings.Join(selectCols, ", "), indent(page), alias, joinLaterals(innerLaterals))
 	} else {
 		selectCols = append(selectCols, rn)
 		inner = fmt.Sprintf("SELECT %s%s\nFROM %s AS %s%s%s%s%s%s",
-			distinct, strings.Join(selectCols, ", "), s.sourceRef(t, alias), alias,
+			distinct, strings.Join(selectCols, ", "), s.from(src, alias), alias,
 			joinLaterals(innerLaterals), where, order, limit, pageOffset)
 	}
 	if len(dcols) > 0 {
@@ -707,7 +739,7 @@ func (s *stmt) connectionJSON(t *introspect.Table, f *ast.Field, extraCond strin
 	// Only allocate the trim parameter when an aggregate actually consumes it
 	// (a totalCount-only selection has no aggregates; an unused parameter
 	// would make pgx reject the statement with an argument-count mismatch).
-	if plan.predKeyset && plan.limit >= 0 && (len(nodesFields) > 0 || wantEdges || wantPageInfo) {
+	if probe && plan.limit >= 0 && (len(nodesFields) > 0 || wantEdges || wantPageInfo) {
 		// __rn numbers rows in the ordered scan BEFORE OFFSET trims, so rows
 		// surviving `LIMIT limit+1 OFFSET offset` carry __rn in
 		// [offset+1, offset+limit+1] — the trim threshold is offset+limit.
@@ -727,7 +759,7 @@ func (s *stmt) connectionJSON(t *introspect.Table, f *ast.Field, extraCond strin
 	}
 
 	countSQL := ""
-	if wantTotal || (wantPageInfo && !plan.predKeyset) {
+	if wantTotal || (wantPageInfo && !probe) {
 		countAlias := s.alias("c")
 		countExtra := ""
 		if extraCond != "" {
@@ -745,9 +777,9 @@ func (s *stmt) connectionJSON(t *introspect.Table, f *ast.Field, extraCond strin
 				refs[i] = countAlias + "." + quoteIdent(c)
 			}
 			countSQL = fmt.Sprintf("(SELECT count(*) FROM (SELECT DISTINCT %s FROM %s AS %s%s) AS %s)",
-				strings.Join(refs, ", "), s.sourceRef(t, countAlias), countAlias, countWhere, s.alias("c"))
+				strings.Join(refs, ", "), s.from(src, countAlias), countAlias, countWhere, s.alias("c"))
 		} else {
-			countSQL = fmt.Sprintf("(SELECT count(*) FROM %s AS %s%s)", s.sourceRef(t, countAlias), countAlias, countWhere)
+			countSQL = fmt.Sprintf("(SELECT count(*) FROM %s AS %s%s)", s.from(src, countAlias), countAlias, countWhere)
 		}
 	}
 
@@ -759,7 +791,7 @@ func (s *stmt) connectionJSON(t *introspect.Table, f *ast.Field, extraCond strin
 			}
 			return "false"
 		}
-		if plan.predKeyset {
+		if probe {
 			// Exact in the paging direction (limit+1 fetch); the opposite
 			// side falls back to what the supplied cursors imply.
 			// count(*) counts post-OFFSET fetched rows (max limit+1), while
@@ -836,7 +868,7 @@ func (s *stmt) connectionJSON(t *introspect.Table, f *ast.Field, extraCond strin
 			if !slices.Contains(aggFields, cf) {
 				continue
 			}
-			expr, err := s.connectionAggregate(t, f, cf, s.fieldMeta(connType, cf.Name), extraCond, depth+1)
+			expr, err := s.connectionAggregate(src, f, cf, s.fieldMeta(connType, cf.Name), extraCond, depth+1)
 			if err != nil {
 				return "", err
 			}

@@ -1,0 +1,16 @@
+{
+  page: searchPosts(term: "graphql", first: 6, offset: 2) {
+    nodes { id title userByAuthorId { email } }
+  }
+  next: searchPosts(term: "graphql", first: 6, after: "bzo4", filter: {authorId: {equalTo: 1}}) {
+    edges { cursor node { id } }
+    pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+  }
+  counted: searchPosts(term: "graphql", filter: {title: {isNull: false}}) {
+    totalCount
+    nodes { id }
+    aggregates { max { id } }
+  }
+  keyset: searchPosts(term: "graphql", after: "WyJQb3N0IiwgMV0=") { nodes { id } }
+  tooBig: searchPosts(term: "graphql", first: 101) { nodes { id } }
+}

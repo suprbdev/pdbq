@@ -86,6 +86,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] Point-in-time lookup per temporal key (`roomBookingByRoomId(roomId:, at:)` → `valid_at @> $n`; no exact-tuple lookup or upsert for `WITHOUT OVERLAPS` keys)
 - [x] Forward relations (FK → parent object field, `userByAuthorId`)
 - [x] Backward relations (FK → child connection field with full connection args, `postsByAuthorId`)
+- [x] Backward relations over a unique foreign key as a nullable object (`profileByUserId`), opt-in with `schema.single_relations` — see [Relations to a single row](filtering.md#relations-to-a-single-row)
 - [x] PostGraphile v4 names by default; names never depend on collisions: a relation named like another field of its type is a schema build error (fix with `@fieldName` / `@foreignFieldName`), a payload relation named like a payload field is left out of that payload
 - [x] Temporal (`PERIOD`) foreign keys joined by overlap (`&&`) in every relation surface; the forward side is a connection (a child may reference several parent rows)
 - [x] Arbitrarily nested relation selections, compiled to one SQL statement (lateral joins, no N+1)
@@ -147,7 +148,9 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] Scalar returns (via `to_jsonb`)
 - [x] `SETOF <table>` returns → list of the table's object type with full selection support
 - [x] `SETOF <scalar>` returns → scalar lists
-- [x] Set-returning function lists (root and computed) cut at `limits.max_page_size` items and costed as that many rows
+- [x] `first` / `offset` on set-returning function lists (root and computed), cut at `limits.max_page_size` items without `first` and costed as the rows they fetch — see [Set-returning functions](functions.md)
+- [x] `extensions.truncated` names every set-returning list (query, computed column, mutation result) cut at `limits.max_page_size`
+- [x] Opt-in connections for functions returning `SETOF <table>` (`schema.function_connections`, `@connection` / `@connection off`): `first`, `offset`, `after`, the table's `filter`, `totalCount`, `pageInfo` and aggregates in the function's order
 - [x] Single-row table returns with selection support
 - [x] Composite returns → the composite's object type (except `auth.mint_type`, minted into a token string)
 - [x] Rows nested in other values (`<table>[]` results and columns, composite attributes, `RETURNS TABLE` columns and columns of a row type) → `<Type>Row`, the columns the table's type exposes (no `@omit read` or contract-hidden column, no raster), built with `json_build_object`; values of an omitted or contract-hidden table's row type have no field

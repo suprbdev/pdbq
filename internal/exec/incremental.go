@@ -573,7 +573,10 @@ type incPayload struct {
 	pending     []incPending
 	incremental []incEntry
 	completed   []incDone
-	hasNext     bool
+	// truncated reports the cut lists delivered by a later payload; those
+	// of the first are in initial.
+	truncated []Truncation
+	hasNext   bool
 }
 
 // incRun delivers one operation incrementally.
@@ -594,6 +597,26 @@ type incRun struct {
 	// last was.
 	started, done bool
 	emitErr       error
+	// truncated holds the paths of the cut lists reported so far.
+	truncated map[string]bool
+}
+
+// newTruncations returns the cut lists of res that no payload reported yet:
+// the statements of a later payload read the lists above it again.
+func (x *incRun) newTruncations(res *Result) []Truncation {
+	var out []Truncation
+	for _, t := range res.Truncations() {
+		key := t.Path.String()
+		if x.truncated[key] {
+			continue
+		}
+		if x.truncated == nil {
+			x.truncated = map[string]bool{}
+		}
+		x.truncated[key] = true
+		out = append(out, t)
+	}
+	return out
 }
 
 // deliver is the transaction body: the initial payload, then each queued
@@ -602,6 +625,7 @@ func (x *incRun) deliver(q pgexec.Querier) error {
 	x.q = q
 	res, streamed := x.run(x.plan.strip(x.plan.sel))
 	x.initial = res
+	x.newTruncations(res)
 	pending := x.discover(x.plan.roots, res, streamed)
 	if len(pending) == 0 {
 		x.started, x.done = true, true
@@ -670,6 +694,7 @@ func (x *incRun) deliverDefer(item incQueued) error {
 		errs = nil
 		p.completed = append(p.completed, incDone{p: inst})
 	}
+	p.truncated = x.newTruncations(res)
 	children := x.discover(item.rec.children, res, streamed)
 	p.pending = flatten(children)
 	x.queue = append(x.queue, children...)
@@ -707,6 +732,14 @@ func (x *incRun) deliverStream(item incQueued) error {
 				p.completed = []incDone{{p: inst, start: start + len(items)}}
 			}
 		}
+		for _, t := range res.Truncations() {
+			if n := len(inst.path); len(t.Path) > n {
+				if i, ok := t.Path[n].(ast.PathIndex); ok {
+					t.Path[n] = i + ast.PathIndex(start)
+				}
+			}
+		}
+		p.truncated = x.newTruncations(res)
 		last := len(p.completed) > 0
 		p.hasNext = !last || len(x.queue) > 0
 		if err := x.send(p); err != nil {
@@ -725,17 +758,17 @@ func (x *incRun) run(sel ast.SelectionSet) (*Result, map[int]bool) {
 	res := &Result{Data: map[string]json.RawMessage{}}
 	streamed := map[int]bool{}
 	for _, f := range collectRootFields(sel, x.op.Document.Fragments, x.op.Vars) {
-		var raw json.RawMessage
+		var val fieldValue
 		var err error
 		if isIntrospectionField(f.Name) {
-			raw, err = x.e.resolveIntrospection(x.op, f)
+			val.raw, err = x.e.resolveIntrospection(x.op, f)
 		} else {
 			var stmt *compile.Statement
 			if stmt, err = x.e.compileField(x.ctx, x.op, f); err == nil {
 				for _, id := range stmt.Streamed {
 					streamed[id] = true
 				}
-				raw, err = x.e.queryStatement(x.ctx, x.q, x.op, f, stmt)
+				val, err = x.e.queryStatement(x.ctx, x.q, x.op, f, stmt)
 			}
 		}
 		if err != nil {
@@ -743,7 +776,7 @@ func (x *incRun) run(sel ast.SelectionSet) (*Result, map[int]bool) {
 			res.Set(f.Alias, json.RawMessage("null"))
 			continue
 		}
-		res.Set(f.Alias, raw)
+		res.setField(f.Alias, val)
 	}
 	return res, streamed
 }
@@ -916,6 +949,13 @@ func (x *incRun) encode(p incPayload) ([]byte, error) {
 	}
 	b = append(b, `{"hasNext":`...)
 	b = strconv.AppendBool(b, p.hasNext)
+	if len(p.truncated) > 0 {
+		ext, err := json.Marshal(map[string]any{TruncatedExtension: p.truncated})
+		if err != nil {
+			return nil, err
+		}
+		b = append(append(b, `,"extensions":`...), ext...)
+	}
 	if x.format == IncrementalDefer20220824 {
 		return appendLegacy(b, p)
 	}

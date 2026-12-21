@@ -572,7 +572,8 @@ func (r *build) havingFilter(t *introspect.Table, pgType string) string {
 // t's orderBy enum for every reverse relation from an opted-in table, unless
 // the foreign key opts out the way advanced_filters' relational ordering
 // does (@omit order, @omit many on the key or the child table,
-// relations_opt_in without @sortable).
+// relations_opt_in without @sortable). A relation to at most one row has
+// nothing to aggregate and gets none.
 func (r *build) addRelationOrder(t *introspect.Table, surfaces map[*introspect.Table]*surface) {
 	b := r.b
 	en := b.Enums[b.Inflect(inflect.KindOrderByTypeName, inflect.Input{Schema: t.Schema, Table: t.Name})]
@@ -594,9 +595,10 @@ func (r *build) addRelationOrder(t *introspect.Table, surfaces map[*introspect.T
 			if fk.RefSchema != t.Schema || fk.RefTable != t.Name || r.omitsOrder(fk.Comment) || omit.ManyHidden(child, fk) {
 				continue
 			}
-			relName := b.Inflect(inflect.KindRelationBackward, inflect.Input{
-				Schema: child.Schema, Table: child.Name, Columns: fk.Columns, Constraint: fk.Name,
-			})
+			relName, single := b.BackwardRelation(child, fk)
+			if single {
+				continue
+			}
 			prefix := coreinflect.EnumValue(relName) + "__"
 			r.addOrderPair(t, en, prefix+"COUNT", &schema.OrderRelation{FK: fk, Table: child, Aggregate: countAggregate(r.scanCost)})
 			for _, sp := range specs {

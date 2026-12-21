@@ -32,6 +32,10 @@ type Statement struct {
 	// Streamed lists the ids of the StreamWindow fields whose window the
 	// statement applied.
 	Streamed []int
+	// CutAt, when positive, is the page size the statement cut the lists
+	// of set-returning functions at. A list that had more rows ends with
+	// one extra item, CutMark, which is not part of the response.
+	CutAt int
 	// Then, when set, is a second statement to run after this one in the
 	// same transaction; its data is the field's value, and this
 	// statement's data is only its input. Then.SQL reads that data value
@@ -111,6 +115,7 @@ func (c *Compiler) Compile(ctx context.Context, req *Request) (*Statement, error
 		Args:     s.args,
 		Then:     s.then,
 		Streamed: s.streamed,
+		CutAt:    s.cutAt(),
 		Mutation: meta.Kind == schema.KindCreate || meta.Kind == schema.KindUpdate ||
 			meta.Kind == schema.KindDelete || meta.Kind == schema.KindUpsert ||
 			meta.Kind == schema.KindCreateMany || meta.Kind == schema.KindUpdateMany ||
@@ -183,6 +188,8 @@ type stmt struct {
 	then *Statement
 	// streamed lists the StreamWindow ids applied so far.
 	streamed []int
+	// cuts is set once a list was compiled with a CutMark (setPage).
+	cuts bool
 	// rankScope is set while compiling the conjunctive top level of a list
 	// field's filter (the root object and nested and lists), the only
 	// place a full-text match can rank rows: matches under or, not or a
@@ -196,6 +203,14 @@ func (s *stmt) fail(err error) {
 	if s.deferred == nil {
 		s.deferred = err
 	}
+}
+
+// cutAt is the statement's CutAt.
+func (s *stmt) cutAt() int {
+	if !s.cuts {
+		return 0
+	}
+	return s.maxPageSize
 }
 
 // err returns the first deferred rendering error, if any.
@@ -646,8 +661,8 @@ func (s *stmt) orderExprSQL(t *introspect.Table, term orderTerm, alias string) s
 }
 
 // relationOrderSQL renders the correlated scalar subquery for a relational
-// order term. Forward relations select the sort column off the single
-// referenced row; reverse relations, and forward ones over a PERIOD foreign
+// order term. To-one relations select the sort column off the single
+// related row; reverse relations, and forward ones over a PERIOD foreign
 // key, aggregate it over the related rows (MIN for ASC terms, MAX for DESC),
 // yielding NULL when no related row exists so those rows sort last
 // (renderOrder emits NULLS LAST for descending terms); an aggregate binding
@@ -662,18 +677,20 @@ func (s *stmt) relationOrderSQL(term orderTerm, alias string) string {
 	} else {
 		join = s.fkJoinSQL(rel.FK, sub, alias, false)
 	}
-	expr := sub + "." + quoteIdent(rel.Column)
+	expr, limit := sub+"."+quoteIdent(rel.Column), ""
 	if rel.Aggregate != nil {
 		expr = aggregateExpr(rel.Aggregate, sub)
-	} else if !rel.Forward || !rel.FK.ReferencesOne() {
+	} else if rel.Single {
+		limit = " LIMIT 1"
+	} else if !rel.ToOne() {
 		agg := "MIN"
 		if term.desc {
 			agg = "MAX"
 		}
 		expr = agg + "(" + expr + ")"
 	}
-	return fmt.Sprintf("(SELECT %s FROM %s AS %s WHERE %s)",
-		expr, s.sourceRef(rel.Table, sub), sub, join)
+	return fmt.Sprintf("(SELECT %s FROM %s AS %s WHERE %s%s)",
+		expr, s.sourceRef(rel.Table, sub), sub, join, limit)
 }
 
 func (s *stmt) orderClause(t *introspect.Table, f *ast.Field, alias string) string {

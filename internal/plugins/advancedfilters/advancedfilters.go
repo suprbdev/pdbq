@@ -12,7 +12,8 @@
 //     compiling to a bare (NOT) EXISTS over the join. A forward PERIOD FK
 //     (PostgreSQL 18 temporal key) may reference several rows, so it gets
 //     the reverse shape: a {some|none|every} wrapper and a <rel>Exists
-//     variant.
+//     variant. A reverse FK over a unique key gets the forward shape when
+//     schema.single_relations is set.
 //   - relational ordering: one-level orderBy over related rows, named
 //     REL__COLUMN_{ASC,DESC} with a double underscore separating relation and
 //     column (posts: orderBy: [AUTHOR__NAME_ASC]). Forward FKs sort by the
@@ -166,22 +167,7 @@ func (p *Plugin) addRelationFilters(b *schema.Builder) {
 				addToManyFilter(in, relName, parent, fk, parentFilter.Name, ensureToMany(b, parentType, parentFilter.Name), true)
 				continue
 			}
-			if in.Field(relName) == nil {
-				in.AddField(&schema.InputField{
-					Name:        relName,
-					Type:        parentFilter.Name,
-					Description: "Rows whose referenced " + fk.RefTable + " row matches.",
-					Relation:    &schema.FilterRelation{Forward: true, FK: fk, Table: parent, FilterType: parentFilter.Name},
-				})
-			}
-			if existsName := relName + "Exists"; in.Field(existsName) == nil {
-				in.AddField(&schema.InputField{
-					Name:        existsName,
-					Type:        "Boolean",
-					Description: "True: the referenced " + fk.RefTable + " row exists; false: it does not.",
-					Relation:    &schema.FilterRelation{Forward: true, FK: fk, Table: parent, FilterType: parentFilter.Name, Exists: true},
-				})
-			}
+			addToOneFilter(in, relName, parent, parentFilter.Name, "referenced", schema.FilterRelation{Forward: true, FK: fk})
 		}
 		// Reverse: FKs on other tables pointing at t -> quantified child filter.
 		for _, child := range b.Catalog.Tables {
@@ -196,14 +182,42 @@ func (p *Plugin) addRelationFilters(b *schema.Builder) {
 				if childFilter == nil {
 					continue
 				}
-				relName := b.Inflect(inflect.KindRelationBackward, inflect.Input{
-					Schema: child.Schema, Table: child.Name, Columns: fk.Columns,
-					Constraint: fk.Name,
-				})
+				relName, single := b.BackwardRelation(child, fk)
+				if single {
+					addToOneFilter(in, relName, child, childFilter.Name, "referencing", schema.FilterRelation{FK: fk, Single: true})
+					continue
+				}
 				childType := b.TypeForTable[child.Schema+"."+child.Name]
 				addToManyFilter(in, relName, child, fk, childFilter.Name, ensureToMany(b, childType, childFilter.Name), false)
 			}
 		}
+	}
+}
+
+// addToOneFilter adds the filter field of a to-one relation, taking the
+// related table's filter directly, and its <rel>Exists variant. side says
+// which way the relation goes in the descriptions; rel gives the binding's
+// direction and foreign key.
+func addToOneFilter(in *schema.Input, relName string, related *introspect.Table, filterType, side string, rel schema.FilterRelation) {
+	rel.Table, rel.FilterType = related, filterType
+	if in.Field(relName) == nil {
+		match := rel
+		in.AddField(&schema.InputField{
+			Name:        relName,
+			Type:        filterType,
+			Description: "Rows whose " + side + " " + related.Name + " row matches.",
+			Relation:    &match,
+		})
+	}
+	if existsName := relName + "Exists"; in.Field(existsName) == nil {
+		exists := rel
+		exists.Exists = true
+		in.AddField(&schema.InputField{
+			Name:        existsName,
+			Type:        "Boolean",
+			Description: "True: the " + side + " " + related.Name + " row exists; false: it does not.",
+			Relation:    &exists,
+		})
 	}
 }
 
@@ -238,7 +252,8 @@ func addToManyFilter(in *schema.Input, relName string, related *introspect.Table
 // column): forward FKs sort by a column of the referenced parent row, reverse
 // FKs by the MIN (ASC) / MAX (DESC) of a column over the referencing rows.
 // The related table's columns pass through the same indexed-only policy as
-// its own orderBy enum, and "@omit order" on the FK skips the values.
+// its own orderBy enum, and "@omit order" on the FK skips the values. A
+// reverse FK to at most one row sorts by that row's column.
 func (p *Plugin) addRelationOrder(b *schema.Builder) {
 	for _, t := range b.Catalog.Tables {
 		orderName := b.Inflect(inflect.KindOrderByTypeName, inflect.Input{Schema: t.Schema, Table: t.Name})
@@ -255,7 +270,7 @@ func (p *Plugin) addRelationOrder(b *schema.Builder) {
 			if parent == nil {
 				continue
 			}
-			addRelationOrderValues(b, en, b.ForwardRelationName(t, fk), parent, fk, true)
+			addRelationOrderValues(b, en, b.ForwardRelationName(t, fk), parent, schema.OrderRelation{Forward: true, FK: fk})
 		}
 		// Reverse: FKs on other tables pointing at t -> aggregated child columns.
 		for _, child := range b.Catalog.Tables {
@@ -266,11 +281,8 @@ func (p *Plugin) addRelationOrder(b *schema.Builder) {
 				if _, skip := filterOmits(fk.Comment, p.relationsOptIn); skip || omit.ManyHidden(child, fk) {
 					continue
 				}
-				relName := b.Inflect(inflect.KindRelationBackward, inflect.Input{
-					Schema: child.Schema, Table: child.Name, Columns: fk.Columns,
-					Constraint: fk.Name,
-				})
-				addRelationOrderValues(b, en, relName, child, fk, false)
+				relName, single := b.BackwardRelation(child, fk)
+				addRelationOrderValues(b, en, relName, child, schema.OrderRelation{FK: fk, Single: single})
 			}
 		}
 	}
@@ -279,17 +291,18 @@ func (p *Plugin) addRelationOrder(b *schema.Builder) {
 // addRelationOrderValues appends REL__COLUMN_{ASC,DESC} values for every
 // orderable column of the related table: the columns behind its own plain
 // orderBy values, so filters.indexed_only and column @omit order apply.
-func addRelationOrderValues(b *schema.Builder, en *schema.Enum, relName string, related *introspect.Table, fk *introspect.ForeignKey, forward bool) {
+func addRelationOrderValues(b *schema.Builder, en *schema.Enum, relName string, related *introspect.Table, binding schema.OrderRelation) {
 	prefix := coreinflect.EnumValue(relName) + "__"
 	for _, c := range orderableColumns(b, related) {
 		base := prefix + coreinflect.EnumValue(c.Name)
 		if en.HasValue(base+"_ASC") || en.HasValue(base+"_DESC") {
 			continue
 		}
-		rel := &schema.OrderRelation{Forward: forward, FK: fk, Table: related, Column: c.Name}
+		rel := binding
+		rel.Table, rel.Column = related, c.Name
 		en.Values = append(en.Values,
-			schema.EnumValue{Name: base + "_ASC", Relation: rel},
-			schema.EnumValue{Name: base + "_DESC", Relation: rel, Desc: true},
+			schema.EnumValue{Name: base + "_ASC", Relation: &rel},
+			schema.EnumValue{Name: base + "_DESC", Relation: &rel, Desc: true},
 		)
 	}
 }

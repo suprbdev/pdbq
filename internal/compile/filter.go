@@ -204,8 +204,8 @@ func sortedFilterKeys(m map[string]any) []string {
 	return keys
 }
 
-// relationCond compiles a relation filter field. Forward relations take the
-// related table's filter directly; backward relations take a
+// relationCond compiles a relation filter field. To-one relations take the
+// related table's filter directly; to-many relations take a
 // {some|none|every} wrapper over it. Existence variants (<rel>Exists)
 // take a Boolean: true compiles to a bare EXISTS over the join,
 // false to NOT EXISTS. Like isNull, the Boolean is part of the query shape,
@@ -224,7 +224,7 @@ func (s *stmt) relationCond(rel *schema.FilterRelation, wrapperType string, v an
 		}
 		return s.relationExists(rel, map[string]any{}, alias, quant)
 	}
-	if rel.Forward && rel.FK.ReferencesOne() {
+	if rel.ToOne() {
 		return s.relationExists(rel, v, alias, "some")
 	}
 	m, ok := v.(map[string]any)

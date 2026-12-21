@@ -37,7 +37,7 @@ func TestFunctionSchemaSurface(t *testing.T) {
 		`greet(name: String, """Optional; defaults to ` + "`'Hello'::text`" + ` when omitted.""" greeting: String): String`,
 		`"""Optional; defaults to ` + "`'{}'::integer[]`" + ` when omitted. Variadic: pass the values as a list.""" nums: [Int]`,
 		`postStats("""Optional; defaults to ` + "`0`" + ` when omitted.""" minId: Int): PostStatsRecord`,
-		"postTitles: [PostTitlesRecord!]!",
+		"postTitles(first: Int, offset: Int): [PostTitlesRecord!]!",
 		"type PostStatsRecord {\n  total: BigInt\n  maxTitle: String\n}",
 		"makeAddress(street: String, city: String): Address",
 		"formatAddress(a: AddressInput): String",

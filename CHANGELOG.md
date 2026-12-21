@@ -21,6 +21,29 @@ becomes the release notes of the next tag.
   see [Row-level security](docs/rls.md#request-settings).
 - Go API: `exec.Operation.Settings`, which `BeforeOperation` hooks may add to,
   and `ExecRequest.Settings`.
+- `first` and `offset` arguments on the lists of set-returning functions
+  (root functions and computed columns). A function with a parameter of
+  either name keeps its arguments as they were.
+- `extensions.truncated` in the response names each list of a set-returning
+  function, including custom mutation results, that was cut at
+  `limits.max_page_size`: `[{"path": ["samplePoints"], "limit": 100}]`.
+- `schema.function_connections` (off by default) declares functions returning
+  `SETOF` an exposed table as connections with `first`, `offset`, `after`,
+  `filter`, `totalCount` and `pageInfo`, keeping the function's row order.
+  `@connection` / `@connection off` on a function overrides it. See
+  [docs/functions.md](docs/functions.md).
+- `schema.single_relations` (off by default) exposes a backward relation whose
+  foreign key columns are a primary key or unique constraint as a nullable
+  object with a singular name (`profileByUserId: Profile`), as PostGraphile
+  does, instead of a connection. Its relation filter takes the child's filter
+  directly, its relational `orderBy` values sort by the row's own column, it
+  has no relational aggregates, and the cost estimate counts it as one row. See
+  [Relations to a single row](docs/filtering.md#relations-to-a-single-row).
+
+### Documentation
+
+- `docs/migrating-from-postgraphile.md` lists the single-object backward
+  relations and how to turn them on.
 
 ## [1.0.2] - 2026-12-21
 
