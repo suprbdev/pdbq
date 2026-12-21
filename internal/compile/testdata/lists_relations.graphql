@@ -1,0 +1,7 @@
+{
+  allUsersList(first: 2) {
+    email
+    postsByAuthorIdList(offset: 1, orderBy: [TITLE_ASC]) { title userByAuthorId { id } }
+    postsByAuthorId(first: 1) { nodes { commentsByPostIdList(first: 5) { body } } }
+  }
+}

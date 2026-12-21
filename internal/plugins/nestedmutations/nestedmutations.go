@@ -878,8 +878,16 @@ func (k rowKey) cond(g *cteGen, t *introspect.Table, ref string) string {
 }
 
 // inputKey reads the key of an update mutation from its input of type
-// inputType.
+// inputType: its key fields, or its nodeId.
 func (g *cteGen) inputKey(meta *schema.FieldMeta, inputType string, input map[string]any) (rowKey, error) {
+	if meta.NodeID {
+		id, _ := input["nodeId"].(string)
+		vals, err := compile.RowNodeID(g.req.Built, meta.Table, id)
+		if err != nil {
+			return rowKey{}, err
+		}
+		return g.primaryKey(meta.Table, vals), nil
+	}
 	vals, err := compile.InputKey(g.req.Built, inputType, input, meta.KeyColumns)
 	if err != nil {
 		return rowKey{}, err
@@ -894,6 +902,17 @@ func (g *cteGen) inputKey(meta *schema.FieldMeta, inputType string, input map[st
 		k.params = append(k.params, param)
 	}
 	return k, nil
+}
+
+// primaryKey is the lookup of the row of t with the primary key values vals
+// of a decoded nodeId.
+func (g *cteGen) primaryKey(t *introspect.Table, vals []any) rowKey {
+	var k rowKey
+	for i, cn := range t.PrimaryKey.Columns {
+		k.cols = append(k.cols, cn)
+		k.params = append(k.params, g.ps.KeyValue(g.req.Built, t.Column(cn), vals[i]))
+	}
+	return k
 }
 
 // opKey reads the row key an operation input carries: its key fields, or
@@ -912,11 +931,7 @@ func (g *cteGen) opKey(t *introspect.Table, op *opSpec, in map[string]any, path 
 		if len(vals) != len(t.PrimaryKey.Columns) {
 			return k, compile.UserErrorf("nested_mutations: %s: nodeId has %d key values, want %d", path, len(vals), len(t.PrimaryKey.Columns))
 		}
-		for i, cn := range t.PrimaryKey.Columns {
-			k.cols = append(k.cols, cn)
-			k.params = append(k.params, g.ps.KeyValue(g.req.Built, t.Column(cn), vals[i]))
-		}
-		return k, nil
+		return g.primaryKey(t, vals), nil
 	}
 	byCol := map[string]any{}
 	for field, col := range g.req.Built.InputColumns[op.input] {

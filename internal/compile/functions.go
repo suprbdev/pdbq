@@ -542,7 +542,7 @@ func (s *stmt) functionRowsPayload(fn *introspect.Function, t *introspect.Table,
 			agg := s.alias("s")
 			s.cuts = true
 			pairs = append(pairs, key, fmt.Sprintf("(SELECT coalesce(json_agg(%s ORDER BY %s.n), '[]'::json) FROM (\n%s\n) AS %s)",
-				cutItem(agg+".data", agg, strconv.Itoa(s.maxPageSize)), agg, indent(fmt.Sprintf("SELECT %s AS data, %s.n\nFROM %s%s", jsonExpr, r, rows, joinLaterals(lats))), agg))
+				cutItem(agg+".data", agg+".n", strconv.Itoa(s.maxPageSize)), agg, indent(fmt.Sprintf("SELECT %s AS data, %s.n\nFROM %s%s", jsonExpr, r, rows, joinLaterals(lats))), agg))
 		case schema.KindPayloadEdge:
 			expr, lats, err := s.payloadEdge(t, sub, alias)
 			if err != nil {

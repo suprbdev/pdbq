@@ -84,6 +84,8 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] Node interface / global object identification (`nodeId: ID!`, Relay `node(nodeId:)`)
 - [x] Single-row lookup by primary key (`userById`)
 - [x] Single-row lookup per unique constraint (`userByEmail`)
+- [x] Lookup by global identifier (`userByNodeId`, a `nodeId` of another type is an error), opt-in with `schema.node_id_fields` — see [Fields keyed by nodeId](mutations.md#fields-keyed-by-nodeid)
+- [x] Plain lists next to connections (`allUsersList`, `postsByAuthorIdList`) with `first`, `offset`, `orderBy`, `distinctOn`, `filter` and `condition`, opt-in with `schema.simple_lists` or `@list` — see [Plain lists](filtering.md#plain-lists)
 - [x] Point-in-time lookup per temporal key (`roomBookingByRoomId(roomId:, at:)` → `valid_at @> $n`; no exact-tuple lookup or upsert for `WITHOUT OVERLAPS` keys)
 - [x] Forward relations (FK → parent object field, `userByAuthorId`)
 - [x] Backward relations (FK → child connection field with full connection args, `postsByAuthorId`)
@@ -135,6 +137,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] Not-found update/delete → GraphQL error, transaction rolled back
 - [x] Nested mutations via built-in plugin (postgraphile-plugin-nested-mutations shapes): `connectBy<Key>`/`connectByNodeId`, `create`, `updateBy<Key>`/`updateByNodeId`, `deleteBy<Key>`/`deleteByNodeId`, `disconnectBy<Key>`/`disconnectByNodeId` on forward and backward relations, on create and update mutations; multi-CTE single statement, bounded depth
 - [x] Update/delete by unique constraints (`updateUserByEmail`, `deleteUserByEmail`, mirroring the lookup surface)
+- [x] Update/delete by `nodeId` (`updateUserByNodeId`, `deleteUserByNodeId`), opt-in with `schema.node_id_fields`
 - [x] Upsert (`ON CONFLICT`) — `upsert<Type>By<Unique>(input:)` per non-generated key target; provided non-key columns update from `EXCLUDED`
 - [x] Bulk mutations (`createManyUsers(input: {users: [...]})`, `updateManyUsers(input: {filter, userPatch})`, `deleteManyUsers(input: {filter})`; payload = mutated rows + `affectedCount`; named apart from the single-row mutations, so uncountable table names work)
 - [x] `clientMutationId` passthrough (Relay classic)
@@ -150,7 +153,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] `SETOF <table>` returns → list of the table's object type with full selection support
 - [x] `SETOF <scalar>` returns → scalar lists
 - [x] `first` / `offset` on set-returning function lists (root and computed), cut at `limits.max_page_size` items without `first` and costed as the rows they fetch — see [Set-returning functions](functions.md)
-- [x] `extensions.truncated` names every set-returning list (query, computed column, mutation result) cut at `limits.max_page_size`
+- [x] `extensions.truncated` names every set-returning list (query, computed column, mutation result) and plain table list cut at `limits.max_page_size`
 - [x] Opt-in connections for functions returning `SETOF <table>` (`schema.function_connections`, `@connection` / `@connection off`): `first`, `offset`, `after`, the table's `filter`, `totalCount`, `pageInfo` and aggregates in the function's order
 - [x] Single-row table returns with selection support
 - [x] Composite returns → the composite's object type (except `auth.mint_type`, minted into a token string)

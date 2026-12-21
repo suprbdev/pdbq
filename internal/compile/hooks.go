@@ -95,6 +95,14 @@ func DecodeNodeID(nodeID string) (string, []any, error) {
 	return decodeNodeID(nodeID)
 }
 
+// RowNodeID decodes the global identifier of a row of t into its primary key
+// values, in primary-key column order, to be rendered with
+// [ParamSet.KeyValue]. A malformed nodeId, or one of another type, is a
+// UserError.
+func RowNodeID(built *schema.Built, t *introspect.Table, nodeID string) ([]any, error) {
+	return rowNodeID(built, t, nodeID)
+}
+
 // UserErrorf builds a compile error whose message is safe to return to API
 // clients (see UserError), with code invalid_argument. The message must not
 // name tables, columns or SQL types; GraphQL field and argument names typed

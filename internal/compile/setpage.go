@@ -87,13 +87,13 @@ func (p setPage) item(value, alias string) string {
 	if p.last == "" {
 		return value
 	}
-	return cutItem(value, alias, p.last)
+	return cutItem(value, alias+".n", p.last)
 }
 
-// cutItem is the list item of the row at alias, numbered n: value, or
-// CutMark for the row after position last.
-func cutItem(value, alias, last string) string {
-	return fmt.Sprintf("CASE WHEN %s.n > %s THEN %s::json ELSE %s END", alias, last, quoteLiteral(CutMark), value)
+// cutItem is the list item of the row numbered by the expression pos: value,
+// or CutMark for the row after position last.
+func cutItem(value, pos, last string) string {
+	return fmt.Sprintf("CASE WHEN %s > %s THEN %s::json ELSE %s END", pos, last, quoteLiteral(CutMark), value)
 }
 
 // setRows renders the scalar subquery body aggregating the rows of call, a

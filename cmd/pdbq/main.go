@@ -99,6 +99,8 @@ func configFlags(cmd *cobra.Command) {
 	fs.Bool("schema.expose_partitions", false, "expose partitions of partitioned tables as tables")
 	fs.Bool("schema.domains", true, "expose domains over built-in scalars as custom scalars")
 	fs.Bool("schema.single_relations", false, "expose backward relations over a unique foreign key as a single object")
+	fs.Bool("schema.simple_lists", false, "add a plain list next to every connection of a table's rows")
+	fs.Bool("schema.node_id_fields", false, "add lookups and update and delete mutations keyed by nodeId")
 	fs.String("auth.mode", "jwt", "credential source: jwt|headers|none")
 	fs.Bool("roles.switch", true, "run each request as its resolved role (SET LOCAL ROLE)")
 	fs.String("roles.anonymous", "", "role of requests without credentials (empty refuses them with 401)")

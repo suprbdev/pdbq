@@ -1131,9 +1131,9 @@ func (m *measurer) fragment(name string, depth int, paginated bool) measured {
 
 func (m *measurer) field(v *ast.Field, depth int, paginated bool) measured {
 	mult, childPaginated := 1, false
-	if fm := setReturning(v, m.meta); fm != nil {
+	if fm := cutList(v, m.meta); fm != nil {
 		mult = m.pageCap
-		if fm.Paged {
+		if fm.Paged || fm.List {
 			if n, ok := pageArg(v, m.vars, "first"); ok {
 				mult = min(max(n, 1), m.pageCap)
 			}
@@ -1232,15 +1232,18 @@ func (m *measurer) connection(sel ast.SelectionSet, depth int) (rows, once measu
 	return rows, once
 }
 
-// setReturning returns the metadata of f when it holds the rows of a
-// set-returning function (a root function, a computed column or the result
-// of a custom mutation), which the compiler cuts at the page-size cap, and
-// nil otherwise.
-func setReturning(f *ast.Field, meta schema.Meta) *schema.FieldMeta {
+// cutList returns the metadata of f when it is a plain list of a table's rows
+// (schema.FieldMeta.List) or holds the rows of a set-returning function (a
+// root function, a computed column or the result of a custom mutation), which
+// the compiler cuts at the page-size cap, and nil otherwise.
+func cutList(f *ast.Field, meta schema.Meta) *schema.FieldMeta {
 	if meta == nil || f.ObjectDefinition == nil || f.Definition == nil {
 		return nil
 	}
 	fm := meta[f.ObjectDefinition.Name][f.Name]
+	if fm != nil && fm.List {
+		return fm
+	}
 	if fm == nil || fm.Function == nil || !fm.Function.ReturnsSet ||
 		(!fm.Connection && f.Definition.Type.NamedType != "") {
 		return nil

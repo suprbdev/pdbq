@@ -41,6 +41,8 @@ noise.
 | `userById(id:)` | `userById(id:)` | `user(id:)` |
 | `userByEmail(email:)` (unique key) | `userByEmail(email:)` | same |
 | `node(nodeId:)`, `nodeId: ID!` | same | same |
+| `user(nodeId:)` | `userByNodeId(nodeId:)` with `schema.node_id_fields: true` | same |
+| `allUsersList`, `postsByAuthorIdList` (`simpleCollections: "both"`) | the same with `schema.simple_lists: true` | `usersList`, `postsList` |
 | forward relation `userByAuthorId` | `userByAuthorId` | `author` |
 | backward relation `postsByAuthorId` | `postsByAuthorId` | `posts` |
 | backward relation over a unique foreign key `profileByUserId` (an object) | `profilesByUserId` (a connection); `profileByUserId` with `schema.single_relations: true` | `profiles`; `profile` with `schema.single_relations: true` |
@@ -143,7 +145,7 @@ The table mutations take v4's shapes: one `input` argument with
 | update | `updateUserById(input: {clientMutationId, id, userPatch: UserPatch!})` | the same; `updateUserByEmail(input: {email, userPatch})` per unique key |
 | delete | `deleteUserById(input: {clientMutationId, id})` | the same |
 | upsert | `postgraphile-upsert-plugin` | `upsertUserByEmail(input: {clientMutationId, user: UserInput!})` per settable key |
-| `nodeId`-keyed | `updateUser(input: {nodeId, userPatch})`, `deleteUser(input: {nodeId})` | not generated; with `simple_names`, `updateUser` / `deleteUser` are the by-primary-key mutations |
+| `nodeId`-keyed | `updateUser(input: {nodeId, userPatch})`, `deleteUser(input: {nodeId})` | `updateUserByNodeId`, `deleteUserByNodeId` with `schema.node_id_fields: true` ([Fields keyed by nodeId](mutations.md#fields-keyed-by-nodeid)); with `simple_names`, `updateUser` / `deleteUser` are the by-primary-key mutations |
 | bulk | not generated | `createManyUsers(input: {users})`, `updateManyUsers(input: {filter, userPatch})`, `deleteManyUsers(input: {filter})` |
 | nested | `postgraphile-plugin-nested-mutations` | the `nested_mutations` plugin, similar shapes, **experimental** ([compatibility.md](compatibility.md#experimental-features)) |
 
@@ -310,8 +312,9 @@ closest key.
    per role end to end ([quickstart](quickstart.md#secure-setup)).
 3. Decide on naming: keep v4's names (the default), or enable
    `simple_names` if your clients used pg-simplify-inflector. Mutation
-   call sites keep v4's shapes; only `nodeId`-keyed mutations and
-   function row arguments (`UserRowInput`) need changes.
+   call sites keep v4's shapes; only `nodeId`-keyed mutations (renamed, with
+   `schema.node_id_fields`) and function row arguments (`UserRowInput`) need
+   changes.
 4. Tighten: restore `filters.indexed_only: true` and add the indexes your
    clients' filters need, or opt columns in with `@filterable`.
 5. Set page sizes (`limits.max_page_size`), cost and depth limits, and

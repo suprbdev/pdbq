@@ -1,0 +1,6 @@
+{
+  userByNodeId(nodeId: "WyJVc2VyIiwgMV0=") { id email }
+  otherType: userByNodeId(nodeId: "WyJQb3N0IiwgMV0=") { id }
+  malformed: userByNodeId(nodeId: "nope") { id }
+  extraKeys: userByNodeId(nodeId: "WyJVc2VyIiwgMSwgMl0=") { id }
+}

@@ -360,6 +360,8 @@ func (a *App) BuildSchema(ctx context.Context, cat *introspect.Catalog) (*schema
 		ExposePartitions:    a.Config.Schema.ExposePartitions,
 		DomainScalars:       a.Config.Schema.Domains,
 		SingleRelations:     a.Config.Schema.SingleRelations,
+		SimpleLists:         a.Config.Schema.SimpleLists,
+		NodeIDFields:        a.Config.Schema.NodeIDFields,
 		JWTType:             a.Config.Auth.MintType,
 		Subscriptions:       a.Config.Subscriptions.Enabled,
 		Live:                a.Config.Live.Enabled,

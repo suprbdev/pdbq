@@ -64,6 +64,17 @@ type Options struct {
 	// instead of lists. A connection smart comment on the function
 	// overrides it.
 	FunctionConnections bool
+	// NodeIDFields generates, for every table type implementing Node, the
+	// lookup and the update and delete mutations taking its row's nodeId
+	// (schema.node_id_fields): userByNodeId, updateUserByNodeId and
+	// deleteUserByNodeId.
+	NodeIDFields bool
+	// SimpleLists declares a plain list next to every connection of a
+	// table's rows, at the root and on relations (schema.simple_lists):
+	// allUsersList, postsByAuthorIdList. The list smart comment on the table
+	// or on the relation's constraint decides over it, the constraint's
+	// first: @list adds the list, @list off leaves it out.
+	SimpleLists bool
 	// ExposePartitions keeps partitions (introspect.Table.IsPartition) in the
 	// schema. By default they are left out: their rows are reachable through
 	// the partitioned parent.
@@ -823,13 +834,81 @@ func (b *Builder) uniqueTypeName(name string) string {
 
 // addObjectField adds a field, warning on collision. It keeps the existing
 // field rather than failing, so inflection plugins degrade gracefully; callers
-// that need a different outcome must pre-check.
+// that need a different outcome must pre-check. A collision with one of the
+// opt-in fields of Options.NodeIDFields or Options.SimpleLists is a build
+// error instead: turning them on must not hide a field.
 func (b *Builder) addRootField(obj *Object, f *Field) {
-	if obj.Field(f.Name) != nil {
+	if existing := obj.Field(f.Name); existing != nil {
+		if b.failOptIn(obj, existing, f) {
+			return
+		}
 		b.log.Warn("field name collision, keeping first", "type", obj.Name, "field", f.Name)
 		return
 	}
 	obj.AddField(f)
+}
+
+// optIn reports whether f is a field of Options.NodeIDFields or
+// Options.SimpleLists.
+func optIn(f *Field) bool { return f.Meta != nil && (f.Meta.NodeID || f.Meta.List) }
+
+// failOptIn records a build error, and reports that it did, when existing, a
+// field of obj, and f, another of the same name, conflict and one of them is
+// an opt-in field.
+func (b *Builder) failOptIn(obj *Object, existing, f *Field) bool {
+	if !optIn(existing) && !optIn(f) {
+		return false
+	}
+	b.fail(fmt.Errorf("schema: type %s: field %q is both %s and %s; %s, or turn the generated field off (schema.node_id_fields, schema.simple_lists or @list off)",
+		obj.Name, f.Name, describeField(existing), describeField(f), renameHint))
+	return true
+}
+
+// hasNodeIDFields reports whether t's rows get the lookup and mutations of
+// Options.NodeIDFields: its type has a nodeId.
+func (b *Builder) hasNodeIDFields(t *introspect.Table) bool {
+	if !b.Options.NodeIDFields || t.PrimaryKey == nil {
+		return false
+	}
+	obj := b.Objects[b.TypeForTable[tableKey(t.Schema, t.Name)]]
+	return obj != nil && slices.Contains(obj.Interfaces, "Node")
+}
+
+// wantsList reports whether the connection over t's rows gets a plain list
+// next to it: the list smart comment of fk, the relation's constraint (nil at
+// the root), decides, else that of t, else Options.SimpleLists. Like
+// costMultiplier, the tag is read straight from the catalog.
+func (b *Builder) wantsList(t *introspect.Table, fk *introspect.ForeignKey) bool {
+	comments := []string{t.Comment}
+	if fk != nil {
+		comments = []string{fk.Comment, t.Comment}
+	}
+	for _, comment := range comments {
+		if tags, _ := smarttags.Parse(comment); tags.Has("list") {
+			return !strings.EqualFold(strings.TrimSpace(tags.First("list")), "off")
+		}
+	}
+	return b.Options.SimpleLists
+}
+
+// listField returns the plain list of the rows of conn, a connection field
+// over a table: the same rows, arguments and metadata without the cursors.
+func (b *Builder) listField(conn *Field) *Field {
+	t := conn.Meta.Table
+	typeName := b.TypeForTable[tableKey(t.Schema, t.Name)]
+	meta := *conn.Meta
+	meta.List = true
+	f := &Field{
+		Name: b.Inflect(inflect.KindListField, inflect.Input{Schema: t.Schema, Table: t.Name, Value: conn.Name}),
+		Type: "[" + typeName + "!]!",
+		Args: b.listArgs(t, "", "", ""),
+		Meta: &meta,
+	}
+	if meta.Kind == KindConnectionQuery {
+		meta.Kind = KindListQuery
+		f.Description = "Reads a list of " + typeName + "."
+	}
+	return f
 }
 
 // costMultiplier reads the @costMultiplier smart comment off a database
@@ -939,11 +1018,18 @@ func (b *Builder) addRelationField(obj *Object, f *Field, tag string) {
 	existing := obj.Field(f.Name)
 	if existing == nil {
 		obj.AddField(f)
+		if f.Args != nil && !f.Meta.List && b.wantsList(f.Meta.Table, f.Meta.FK) {
+			b.addRelationField(obj, b.listField(f), tag)
+		}
 		return
 	}
+	hint := ""
+	if f.Meta.List || existing.Meta != nil && existing.Meta.List {
+		hint = ", or leave the list out with a @list off smart comment"
+	}
 	b.errs = append(b.errs, fmt.Errorf(
-		"schema: type %s: relation field %q of constraint %s conflicts with %s of the same name; rename the relation with a @%s smart comment on constraint %s, or switch the naming mode (plugins.settings.simple_names.enabled)",
-		obj.Name, f.Name, f.Meta.FK.Name, describeField(existing), tag, f.Meta.FK.Name))
+		"schema: type %s: relation field %q of constraint %s conflicts with %s of the same name; rename the relation with a @%s smart comment on constraint %s, or switch the naming mode (plugins.settings.simple_names.enabled)%s",
+		obj.Name, f.Name, f.Meta.FK.Name, describeField(existing), tag, f.Meta.FK.Name, hint))
 }
 
 // describeField names the source of an object field for a naming-conflict
@@ -952,6 +1038,8 @@ func describeField(f *Field) string {
 	switch {
 	case f.Meta == nil:
 		return "a field"
+	case f.Meta.FK != nil && f.Meta.List:
+		return "the relation list of constraint " + f.Meta.FK.Name
 	case f.Meta.FK != nil:
 		return "the relation of constraint " + f.Meta.FK.Name
 	case f.Meta.Kind == KindComputed && f.Meta.Function != nil:
@@ -960,6 +1048,16 @@ func describeField(f *Field) string {
 		return "a column field"
 	case f.Meta.Kind == KindCompositeField:
 		return "an attribute field"
+	case f.Meta.Kind == KindListQuery:
+		return "the list of table " + tableKey(f.Meta.Table.Schema, f.Meta.Table.Name)
+	case f.Meta.Kind == KindConnectionQuery:
+		return "the connection of table " + tableKey(f.Meta.Table.Schema, f.Meta.Table.Name)
+	case f.Meta.NodeID:
+		return "the nodeId field of table " + tableKey(f.Meta.Table.Schema, f.Meta.Table.Name)
+	case f.Meta.Kind == KindRowByKey:
+		return "a key lookup of table " + tableKey(f.Meta.Table.Schema, f.Meta.Table.Name)
+	case f.Meta.Kind == KindFunction && f.Meta.Function != nil:
+		return "the function " + f.Meta.Function.Schema + "." + f.Meta.Function.Name
 	}
 	return "a field"
 }
@@ -1439,13 +1537,17 @@ func (b *Builder) addQueries(t *introspect.Table, filterName, orderName, conditi
 
 	// Relay-style connection is the collection query.
 	connName := b.ensureConnection(t)
-	b.addRootField(b.Query, &Field{
+	conn := &Field{
 		Name:        b.Inflect(inflect.KindAllRowsField, inflect.Input{Schema: t.Schema, Table: t.Name}),
 		Type:        connName + "!",
 		Description: "Reads a paginated connection of " + typeName + ".",
 		Args:        b.connectionArgs(t, filterName, orderName, conditionName),
 		Meta:        &FieldMeta{Kind: KindConnectionQuery, Table: t},
-	})
+	}
+	b.addRootField(b.Query, conn)
+	if b.wantsList(t, nil) {
+		b.addRootField(b.Query, b.listField(conn))
+	}
 
 	// Single-row lookups by PK and by each unique constraint; temporal
 	// (WITHOUT OVERLAPS) keys get a point-in-time lookup instead.
@@ -1497,6 +1599,15 @@ func (b *Builder) addQueries(t *introspect.Table, filterName, orderName, conditi
 			Description: desc,
 			Args:        args,
 			Meta:        meta,
+		})
+	}
+	if b.hasNodeIDFields(t) {
+		b.addRootField(b.Query, &Field{
+			Name:        b.Inflect(inflect.KindRowByNodeIDField, inflect.Input{Schema: t.Schema, Table: t.Name}),
+			Type:        typeName,
+			Description: "Reads the " + typeName + " with the given nodeId.",
+			Args:        []Arg{{Name: "nodeId", Type: "ID!"}},
+			Meta:        &FieldMeta{Kind: KindRowByKey, Table: t, KeyColumns: t.PrimaryKey.Columns, NodeID: true},
 		})
 	}
 }
@@ -1578,6 +1689,10 @@ func (b *Builder) addFunctions() {
 			// clientMutationId query ... }.
 			inputName := b.Inflect(inflect.KindFunctionInput, inflect.Input{Schema: f.Schema, Function: f.Name})
 			payloadName := b.Inflect(inflect.KindFunctionPayload, inflect.Input{Schema: f.Schema, Function: f.Name})
+			if existing := b.Mutation.Field(fieldName); existing != nil &&
+				b.failOptIn(b.Mutation, existing, &Field{Name: fieldName, Meta: &FieldMeta{Kind: KindFunction, Function: f}}) {
+				continue
+			}
 			if _, dup := b.Inputs[inputName]; dup {
 				b.log.Warn("skipping function: input type name collides (rename with a @name smart comment)",
 					"function", f.Schema+"."+f.Name, "type", inputName)

@@ -240,6 +240,23 @@ func TestSingleRelationsFromEnv(t *testing.T) {
 	}
 }
 
+func TestOptInFieldsFromEnv(t *testing.T) {
+	if d := DefaultConfig().Schema; d.SimpleLists || d.NodeIDFields {
+		t.Fatalf("schema section = %+v, want simple_lists and node_id_fields off", d)
+	}
+	t.Setenv("PDBQ_SCHEMA_SIMPLE__LISTS", "true")
+	t.Setenv("PDBQ_SCHEMA_NODE__ID__FIELDS", "true")
+	t.Setenv("PDBQ_AUTH_MODE", "none")
+	t.Setenv("PDBQ_ROLES_SWITCH", "false")
+	cfg, err := Load("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Schema.SimpleLists || !cfg.Schema.NodeIDFields {
+		t.Errorf("schema section = %+v, want simple_lists and node_id_fields set", cfg.Schema)
+	}
+}
+
 func TestExampleYAMLCoversEverything(t *testing.T) {
 	out := ExampleYAML()
 	for _, key := range []string{

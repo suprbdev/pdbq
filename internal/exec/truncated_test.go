@@ -87,3 +87,34 @@ func TestCostFunctionPaging(t *testing.T) {
 		}
 	}
 }
+
+// TestCostSimpleLists prices a plain list like the rows of the connection
+// next to it: by first, else by the page-size cap or @costMultiplier.
+func TestCostSimpleLists(t *testing.T) {
+	built, err := schema.New(testutil.FixtureCatalog(), inflect.Default, schema.Options{SimpleLists: true}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{`{ allUsersList { id email } }`, 1 + 50*2},
+		{`{ allUsersList(first: 6) { id email } }`, 1 + 6*2},
+		{`{ allUsersList(first: 6) { postsByAuthorIdList(first: 3) { id } } }`, 1 + 6*(1+3)},
+		{`{ allUsersList(first: 6) { postsByAuthorIdList { id } } }`, 1 + 6*(1+50)},
+		{`{ allCommentsList(first: 6) { commentsByParentIdList { id } } }`, 1 + 6*(1+3)},
+		{`{ allUsersList(first: 6) { prevAddresses { city } } }`, 1 + 6*(1+10)},
+	} {
+		doc, perr := parser.ParseQuery(&ast.Source{Input: tc.query})
+		if perr != nil {
+			t.Fatal(perr)
+		}
+		if errs := validator.ValidateWithRules(built.Schema, doc, nil); len(errs) > 0 {
+			t.Fatal(errs)
+		}
+		if _, got := newMeasurer(doc.Fragments, nil, 50, built, 0, 0).measure(doc.Operations[0].SelectionSet); got != tc.want {
+			t.Errorf("%s: cost %d, want %d", tc.query, got, tc.want)
+		}
+	}
+}

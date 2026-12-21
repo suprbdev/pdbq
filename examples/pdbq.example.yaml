@@ -136,6 +136,10 @@ schema:
   domains: true
   # Expose a backward relation whose foreign key columns are a primary key or unique constraint, so that at most one row references the parent, as a nullable object with a singular name (userProfileByUserId, PostGraphile's behaviour) instead of a connection. Off by default: it changes the relation's field, filter and nested-mutation names.
   single_relations: false
+  # Add a plain list next to every connection of a table's rows (allUsersList, postsByAuthorIdList), taking first, offset, orderBy, distinctOn, filter and condition. Without first a list is cut at limits.max_page_size and reported in the truncated extension. An @list smart comment on a table or foreign key adds the list, @list off leaves it out.
+  simple_lists: false
+  # Add a lookup and update and delete mutations keyed by nodeId for every table with a primary key (userByNodeId, updateUserByNodeId, deleteUserByNodeId). A nodeId of another type is an error.
+  node_id_fields: false
 
 filters:
   # Only allow filtering on columns covered by an index (default policy).

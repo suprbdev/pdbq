@@ -129,6 +129,43 @@ keeps its name on the row type, so the row field still reaches it. With
 `simple_names`, a `query_id` column's `query` relation is such a case. The
 relation is never renamed.
 
+### Fields keyed by nodeId
+
+Relay-style clients address rows by `nodeId`. `schema.node_id_fields: true`
+adds three root fields to every type with a `nodeId`, next to the ones taking
+key values:
+
+```graphql
+type Query {
+  userByNodeId(nodeId: ID!): User
+}
+
+type Mutation {
+  updateUserByNodeId(input: UpdateUserByNodeIdInput!): UpdateUserPayload!
+  deleteUserByNodeId(input: DeleteUserByNodeIdInput!): DeleteUserPayload!
+}
+
+input UpdateUserByNodeIdInput { clientMutationId: String  nodeId: ID!  userPatch: UserPatch! }
+input DeleteUserByNodeIdInput { clientMutationId: String  nodeId: ID! }
+```
+
+- They run the statement of the primary-key field (`userById`,
+  `updateUserById`, `deleteUserById`) and share its payload, its
+  `no row matched` error and its nested mutations. A table without the update
+  or delete mutation has no `ByNodeId` one, and `@omit read` drops the lookup.
+- A `nodeId` of another type is an error (`nodeId does not identify a row of
+  type User`, code `invalid_argument`). It is never looked up by its key
+  values. `node(nodeId:)` still takes any type.
+- The names are the same with `simple_names`.
+- A table with a `node_id` column has no `nodeId` of its own, since the
+  column's field takes that name, and so gets none of these fields: its
+  `userByNodeId(nodeId:)`, if the column is unique, looks up the column. Any
+  other field of the same name (a custom function `user_by_node_id`) is a
+  schema build error.
+
+The setting is off by default because it adds up to three root fields per
+table.
+
 ## Custom mutations
 
 A `VOLATILE` function is a mutation taking one `input` argument:
@@ -368,9 +405,10 @@ Interactions:
 ## Differences from PostGraphile
 
 - The bulk mutations (`createManyUsers`, `updateManyUsers`,
-  `deleteManyUsers`) and upserts have no PostGraphile v4 counterpart; no
-  `nodeId`-keyed root mutations (`updateUser(input: {nodeId, userPatch})`)
-  are generated.
+  `deleteManyUsers`) and upserts have no PostGraphile v4 counterpart.
+- The `nodeId`-keyed root mutations (`updateUser(input: {nodeId, userPatch})`)
+  are opt-in and named `updateUserByNodeId`, `deleteUserByNodeId`: see
+  [Fields keyed by nodeId](#fields-keyed-by-nodeid).
 - A payload's forward relation named like one of the payload's own fields is
   left out of the payload (with a build warning) rather than renamed.
 - `query` fields compile in the core compiler: `CompileHook` plugins do not

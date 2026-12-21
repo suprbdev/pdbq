@@ -184,9 +184,10 @@ RFC allows. That happens:
 
 - in **mutations and subscriptions** (both directives are ignored; only
   queries are delivered incrementally);
-- for `@stream` on any list other than the `nodes` or `edges` of a
-  **connection over a table with a primary key, paged forward** (`first`, or
-  neither `first` nor `last`). Backward pages (`last`), tables without a
+- for `@stream` on any list other than a [plain list](filtering.md#plain-lists)
+  or the `nodes` or `edges` of a connection, **over a table with a primary
+  key, paged forward** (`first`, or neither `first` nor `last`) and without
+  `distinctOn`. Backward pages (`last`), tables without a
   primary key, scalar arrays and set-returning functions return the whole
   list;
 - for `@stream` **below a list** (each item would need its own stream), and

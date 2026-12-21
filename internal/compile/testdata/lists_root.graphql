@@ -1,0 +1,7 @@
+{
+  allUsersList { id }
+  sized: allUsersList(first: 2, offset: 1, orderBy: [EMAIL_DESC], filter: {email: {startsWith: "a"}}, condition: {email: "a@example.com"}) { id email }
+  allPostsList(distinctOn: [AUTHOR_ID], offset: 3, orderBy: [AUTHOR_ID_DESC]) { title }
+  tooMany: allPostsList(first: 1000000) { title }
+  negative: allPostsList(first: -1) { title }
+}

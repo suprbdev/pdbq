@@ -348,8 +348,8 @@ func functionFixtures() []*introspect.Function {
 // against the contrib fixture catalog with the contrib plugin, aggregates_*
 // against buildAggregates, connections_* against buildConnections, omit_* against
 // buildOmit, nestedrow_* against buildNestedRows, compositerel* against
-// buildCompositeRel, singlerel_* against buildSingleRelations through its
-// plugins.
+// buildCompositeRel, singlerel_* against buildSingleRelations and
+// lists_* and nodeid_* against buildOptInFields, both through their plugins.
 func TestGolden(t *testing.T) {
 	plain := build(t)
 	aggBuilt := buildAggregates(t)
@@ -366,6 +366,7 @@ func TestGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	singleBuilt, singleReg := buildSingleRelations(t)
+	optInBuilt, optInReg := buildOptInFields(t)
 
 	files, err := filepath.Glob(filepath.Join("testdata", "*.graphql"))
 	if err != nil || len(files) == 0 {
@@ -409,6 +410,10 @@ func TestGolden(t *testing.T) {
 		if strings.HasPrefix(name, "singlerel_") {
 			built = singleBuilt
 			compileFn = singleReg.CompileChain(nil, compile.New(built).Compile)
+		}
+		if strings.HasPrefix(name, "lists_") || strings.HasPrefix(name, "nodeid_") {
+			built = optInBuilt
+			compileFn = optInReg.CompileChain(nil, compile.New(built).Compile)
 		}
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile(file)

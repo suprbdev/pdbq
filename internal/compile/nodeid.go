@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/suprbdev/pdbcore/introspect"
+	"github.com/suprbdev/pdbq/internal/schema"
 )
 
 // Global identifiers and keyset cursors share one format: base64 of the JSON
@@ -95,6 +96,35 @@ func (s *stmt) keyValue(c *introspect.Column, v any) string {
 		return s.valueExpr(c, s.keyParam(c, v))
 	}
 	return s.param(s.keyParam(c, v))
+}
+
+// rowNodeID decodes nodeID, the client's identifier of a row of t, into the
+// row's primary key values. An identifier of another type is an error rather
+// than a lookup by its key values.
+func rowNodeID(built *schema.Built, t *introspect.Table, nodeID string) ([]any, error) {
+	typeName, keys, err := decodeNodeID(nodeID)
+	if err != nil {
+		return nil, err
+	}
+	want := built.TypeForTable[t.Schema+"."+t.Name]
+	if t.PrimaryKey == nil || typeName != want {
+		return nil, errUser("nodeId does not identify a row of type %s", want)
+	}
+	if len(keys) != len(t.PrimaryKey.Columns) {
+		return nil, errUser("nodeId has %d key values, want %d", len(keys), len(t.PrimaryKey.Columns))
+	}
+	return keys, nil
+}
+
+// nodeIDConds builds the conditions selecting the row of t at alias that
+// nodeID, a nodeId argument or input value, identifies.
+func (s *stmt) nodeIDConds(t *introspect.Table, nodeID any, alias string) ([]string, error) {
+	id, _ := nodeID.(string)
+	keys, err := rowNodeID(s.c.Built, t, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.keyCondsFromValues(t, t.PrimaryKey.Columns, keys, alias)
 }
 
 // keyCondsFromValues builds `alias."col" = $n` for decoded key values.
