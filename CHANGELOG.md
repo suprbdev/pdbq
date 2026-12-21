@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-21
+
 ### Added
 
 - `server.public_path`: the path clients reach the server under when a proxy or
