@@ -31,7 +31,7 @@ require (
 	github.com/prometheus/common v0.72.0 // indirect
 	github.com/prometheus/procfs v0.22.0 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
-	github.com/suprbdev/pdbcore v0.24.1-0.20261221161535-e98e7768a8dc // indirect
+	github.com/suprbdev/pdbcore v0.25.0 // indirect
 	github.com/vektah/gqlparser/v2 v2.5.36 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sync v0.23.0 // indirect
