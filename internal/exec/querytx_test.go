@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -158,7 +159,7 @@ func TestBatchTxSingleField(t *testing.T) {
 }
 
 func TestBatchTxOnlyWhenTransactional(t *testing.T) {
-	f := &fakeBatch{attempts: []attempt{{}}}
+	f := &fakeBatch{attempts: []attempt{{stmts: map[string]outcome{"a": {raw: `1`}}}}}
 	e := newBatchExecutor(t, Options{ClaimsPrefix: "jwt.claims"}, f)
 	res := e.Execute(context.Background(), Request{Query: `{ __typename }`})
 	if got, want := resultJSON(t, res), `{"data":{"__typename":"Query"}}`; got != want {
@@ -168,25 +169,97 @@ func TestBatchTxOnlyWhenTransactional(t *testing.T) {
 		t.Fatalf("QueryTx called without an identity or transaction policy: %+v", f.calls)
 	}
 
-	res = e.Execute(context.Background(), Request{Query: `{ __typename }`, Role: "app_user"})
-	if got, want := resultJSON(t, res), `{"data":{"__typename":"Query"}}`; got != want {
+	res = e.Execute(context.Background(), Request{Query: `{ __typename a: userById(id: 1) { id } }`, Role: "app_user"})
+	if got, want := resultJSON(t, res), `{"data":{"__typename":"Query","a":1}}`; got != want {
 		t.Fatalf("response = %s, want %s", got, want)
 	}
-	if len(f.calls) != 1 || len(f.calls[0].sql) != 0 {
-		t.Fatalf("calls = %+v, want one batch without statements (the identity alone)", f.calls)
+	if len(f.calls) != 1 || strings.Join(f.calls[0].sql, ",") != "a" {
+		t.Fatalf("calls = %+v, want one batch with the statement of a", f.calls)
 	}
 }
 
 func TestBatchTxAlwaysWithClaimsJSONSetting(t *testing.T) {
-	f := &fakeBatch{attempts: []attempt{{}}}
+	f := &fakeBatch{attempts: []attempt{{stmts: map[string]outcome{"a": {raw: `1`}}}}}
 	e := newBatchExecutor(t, Options{ClaimsJSONSetting: "request.jwt.claims"}, f)
-	res := e.Execute(context.Background(), Request{Query: `{ __typename }`})
-	if got, want := resultJSON(t, res), `{"data":{"__typename":"Query"}}`; got != want {
+	res := e.Execute(context.Background(), Request{Query: `{ a: userById(id: 1) { id } }`})
+	if got, want := resultJSON(t, res), `{"data":{"a":1}}`; got != want {
 		t.Fatalf("response = %s, want %s", got, want)
 	}
 	if len(f.calls) != 1 || !f.calls[0].opts.RLS || f.calls[0].id.ClaimsJSONSetting != "request.jwt.claims" {
 		t.Fatalf("calls = %+v, want one batch setting the JSON claims", f.calls)
 	}
+}
+
+type forceTxHook struct{}
+
+func (forceTxHook) BeforeOperation(ctx context.Context, op *Operation) (context.Context, error) {
+	op.ForceTx = true
+	return ctx, nil
+}
+func (forceTxHook) AfterOperation(context.Context, *Operation, *Result) {}
+
+// TestNoStatementNoConnection: an operation without a statement to run is
+// answered without the database, whatever its identity and the transaction
+// policy, unless a hook forces a transaction.
+func TestNoStatementNoConnection(t *testing.T) {
+	opts := Options{ClaimsPrefix: "jwt.claims", ClaimsJSONSetting: "request.jwt.claims", TxPerRequest: true,
+		Isolation: pgx.RepeatableRead, Settings: map[string]string{"app.locale": "en"}, PartialMutations: true, ParallelFields: 4}
+	for _, tc := range []struct {
+		name, query, want string
+		partial           bool
+	}{
+		{"typename", `{ __typename }`, `{"data":{"__typename":"Query"}}`, false},
+		{"introspection", `{ t: __type(name: "User") { name } n: __type(name: "Nope") { name } }`, `{"data":{"t":{"name":"User"},"n":null}}`, false},
+		{"mutation typename", `mutation { __typename }`, `{"data":{"__typename":"Mutation"}}`, false},
+		{"partial mutation typename", `mutation { __typename }`, `{"data":{"__typename":"Mutation"}}`, true},
+		{"nothing selected", `{ __typename @skip(if: true) }`, `{"data":{}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeBatch{attempts: []attempt{{}}}
+			e := newBatchExecutor(t, opts, f)
+			e.runTx = func(context.Context, pgexec.TxBeginner, pgexec.TxOptions, pgexec.Identity, func(pgexec.Querier) error) error {
+				t.Error("RunTx called")
+				return nil
+			}
+			req := Request{Query: tc.query, Role: "app_user", Claims: map[string]any{"user_id": 7}, StatementTimeout: time.Second, PartialMutations: tc.partial}
+			if got := resultJSON(t, e.Execute(context.Background(), req)); got != tc.want {
+				t.Errorf("response = %s, want %s", got, tc.want)
+			}
+			if len(f.calls) != 0 {
+				t.Errorf("QueryTx calls = %+v, want none", f.calls)
+			}
+		})
+	}
+
+	t.Run("compile errors", func(t *testing.T) {
+		f := &fakeBatch{}
+		e := newBatchExecutor(t, opts, f)
+		for query, keys := range map[string]string{
+			`{ bad1: userById(id: 1) { id } __typename bad2: userById(id: 2) { id } }`:                             "bad1,__typename,bad2",
+			`mutation { __typename bad1: deleteUserById(input: {id: 1}) { deletedUserNodeId } after: __typename }`: "__typename,bad1",
+		} {
+			res := e.Execute(context.Background(), Request{Query: query, Role: "app_user"})
+			if got := strings.Join(res.Keys(), ","); got != keys || len(res.Errors) != strings.Count(keys, "bad") {
+				t.Errorf("%s: keys %s, errors %v, want keys %s and one error per bad field", query, got, res.Errors, keys)
+			}
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("QueryTx calls = %+v, want none", f.calls)
+		}
+	})
+
+	t.Run("forced transaction", func(t *testing.T) {
+		f := &fakeBatch{attempts: []attempt{{}}}
+		e := newBatchExecutor(t, Options{}, f)
+		e.Hooks = []RequestHook{forceTxHook{}}
+		res := e.Execute(context.Background(), Request{Query: `{ __typename }`, Role: "app_user"})
+		if got, want := resultJSON(t, res), `{"data":{"__typename":"Query"}}`; got != want {
+			t.Errorf("response = %s, want %s", got, want)
+		}
+		if len(f.calls) != 1 || len(f.calls[0].sql) != 0 || f.calls[0].id.Role != "app_user" {
+			t.Errorf("calls = %+v, want one batch with the identity alone", f.calls)
+		}
+	})
 }
 
 // TestBatchTxQueryFieldErrors reruns a query whose batch a field's database

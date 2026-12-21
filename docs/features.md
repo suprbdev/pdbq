@@ -200,7 +200,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 
 - [x] `POST /graphql` (JSON body) and `GET /graphql` (query params)
 - [x] CSRF prevention per GraphQL-over-HTTP: `POST` requires `Content-Type: application/json` (`415` otherwise); `GET` runs queries only (`405` with `Allow: POST` for mutations and subscriptions, persisted ones included)
-- [x] GraphQL introspection (`__schema`, `__type`, `__typename`), resolved in-process and exempt from depth/cost limits
+- [x] GraphQL introspection (`__schema`, `__type`, `__typename`), resolved in-process without a pool connection and exempt from depth/cost limits
 - [x] `server.introspection: false`: rejects `__schema`/`__type`, stops serving `/schema.graphql` and drops "Did you mean …" suggestions from validation errors
 - [x] Embedded GraphiQL playground (opt-in, off by default; `server.public_path` behind a path prefix)
 - [x] `GET /healthz` (liveness) / `/readyz` (bounded pool ping, `server.readyz_timeout`, `503` when the database is unreachable)

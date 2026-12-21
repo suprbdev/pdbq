@@ -49,13 +49,14 @@ type Operation struct {
 	// claims, name to value (app.locale, timezone): Options.Settings
 	// overlaid with Request.Settings. It is never nil and belongs to this
 	// operation, so a BeforeOperation hook may add to it. Names must pass
-	// pgexec.ValidateSetting; the operation fails otherwise.
+	// pgexec.ValidateSetting; an operation that runs SQL fails otherwise.
 	Settings map[string]string
 	// Role is the database role this operation runs as ("" = no switch).
 	Role string
 	// StatementTimeout is Request.StatementTimeout; hooks may change it.
 	StatementTimeout time.Duration
-	// ForceTx forces a transaction even when the global policy would skip it.
+	// ForceTx forces a transaction even when the global policy would skip it,
+	// and for an operation that runs no SQL.
 	ForceTx bool
 	// Partial runs each root field of a mutation in its own savepoint, so a
 	// failed field is reported without rolling back the others (see
@@ -623,6 +624,10 @@ type txField struct {
 // statement takes the first one's result. With parallel set (see
 // mayRunParallel) a query's statements may run on several connections
 // instead of as one batch (see parallelTx).
+//
+// An operation without any statement (introspection, __typename, or fields that
+// all failed to compile) is answered without a connection, so it does not wait
+// for the pool, unless a hook set Operation.ForceTx.
 func (e *Executor) executeTx(ctx context.Context, op *Operation, rootFields []*ast.Field, parallel bool, res *Result) {
 	mutation := op.Type == ast.Mutation
 	partial := mutation && op.Partial
@@ -641,9 +646,16 @@ func (e *Executor) executeTx(ctx context.Context, op *Operation, rootFields []*a
 		}
 		fields = append(fields, tf)
 		if mutation && !partial && tf.err != nil {
+			if stmts == 0 && !op.ForceTx {
+				break
+			}
 			e.interactiveTx(ctx, op, fields, res)
 			return
 		}
+	}
+	if stmts == 0 && !op.ForceTx {
+		e.setFields(fields, res)
+		return
 	}
 	if partial {
 		e.partialTx(ctx, op, fields, res)
@@ -657,6 +669,18 @@ func (e *Executor) executeTx(ctx context.Context, op *Operation, rootFields []*a
 		return
 	}
 	e.batchTx(ctx, op, fields, stmts, res)
+}
+
+// setFields writes the values and errors of fields to res.
+func (e *Executor) setFields(fields []txField, res *Result) {
+	for _, tf := range fields {
+		if tf.err != nil {
+			res.Errors = append(res.Errors, e.gqlError(tf.err, tf.field))
+			res.Set(tf.field.Alias, json.RawMessage("null"))
+			continue
+		}
+		res.setField(tf.field.Alias, tf.val)
+	}
 }
 
 // txOptions are the transaction options of op; Isolation is mapped by

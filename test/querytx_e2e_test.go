@@ -313,7 +313,8 @@ func TestTxRLSIdentity(t *testing.T) {
 					`{"data":{"a":{"string":"app_user:8:` + tc.level + `"}}}`},
 				{`mutation { a: qtxWhoamiWrite(input: {}) { string } }`, nil,
 					`{"data":{"a":{"string":"anonymous::` + tc.level + `"}}}`},
-				{`{ __typename }`, map[string]string{"X-Pdbq-Claim-Role": "no_such_role"},
+				{`{ __typename }`, map[string]string{"X-Pdbq-Claim-Role": "no_such_role"}, `{"data":{"__typename":"Query"}}`},
+				{`{ a: qtxWhoami }`, map[string]string{"X-Pdbq-Claim-Role": "no_such_role"},
 					`{"errors":[{"message":"role \"no_such_role\" does not exist","extensions":{"code":"pg:22023","constraint":"","detail":"","hint":"","table":""}}]}`},
 				{`{ a: qtxWhoami }`, nil, `{"data":{"a":"anonymous::` + tc.level + `"}}`},
 			}
