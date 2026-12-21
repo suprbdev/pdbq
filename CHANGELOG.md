@@ -12,6 +12,15 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- `pdbq serve` sets `GOMAXPROCS` to 1 under a CPU limit of one CPU or less
+  (Docker `--cpus`, Kubernetes `limits.cpu`), unless the environment sets it.
+  Go never goes below 2 there, so the container used up its quota early in each
+  100 ms period and was throttled for the rest: at one CPU, the p99 of a lookup
+  by primary key under load goes from about 35 ms to 3 ms (#172). See
+  [Performance tuning](docs/deployment.md#performance-tuning).
+
 ## [1.3.0] - 2026-12-21
 
 ### Added
