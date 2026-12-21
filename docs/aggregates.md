@@ -67,20 +67,24 @@ suitable column, named like the column's own field:
 | Field | SQL | Applies to | Result type |
 |---|---|---|---|
 | `sum` | `coalesce(sum(x), 0)` | numbers, `interval` | `int2`/`int4` → `BigInt!`, `int8`/`numeric`/`money` → `BigFloat!`, `float4`/`float8` → `Float!`, `interval` → `Interval!` |
-| `distinctCount` | `count(DISTINCT x)` | types with a default btree operator class: built-in scalars and ranges, enums, `citext`/`ltree`/`hstore`, PostGIS types, arrays of these, domains over them (not `json`, `xml`, geometric types, composites or unknown extension types) | `BigInt` |
+| `count` | `count(*)` | the rows, not a column: selected directly (`aggregates { count }`) | `BigInt!` |
+| `distinctCount` | `count(DISTINCT x)`, `count(x)` for a unique column | types with a default btree operator class: built-in scalars and ranges, enums, `citext`/`ltree`/`hstore`, PostGIS types, arrays of these, domains over them (not `json`, `xml`, geometric types, composites or unknown extension types) | `BigInt` |
 | `min`, `max` | `min(x)`, `max(x)` | numbers, `interval`, `date`, `timestamp`, `timestamptz` | the column's type |
 | `average` | `avg(x)` | numbers except `money`, `interval` | integers/`numeric` → `BigFloat`, floats → `Float` |
 | `stddevSample`, `stddevPopulation` | `stddev_samp(x)`, `stddev_pop(x)` | numbers except `money` | floats → `Float`, the rest → `BigFloat` |
 | `varianceSample`, `variancePopulation` | `var_samp(x)`, `var_pop(x)` | numbers except `money` | floats → `Float`, the rest → `BigFloat` |
 
 The result types follow PostgreSQL's, as in PostGraphile: the sum of an
-`integer` column is a `bigint` (`BigInt`, serialized as a string). Only `sum`
-is non-null: it reads `0` over no rows. The other aggregates read `null`.
+`integer` column is a `bigint` (`BigInt`, serialized as a string). Only `count`
+and `sum` are non-null: they read `0` over no rows. The other aggregates read
+`null`.
 `money` results (sum, min, max) are converted to `numeric`, because money's
 text form depends on `lc_monetary`.
 
-Compared with pg-aggregates, `min`/`max` also cover dates and timestamps. A
-group type whose table has no suitable column is left out.
+Compared with pg-aggregates, `count` is an addition, and `min`/`max` also cover
+dates and timestamps. `count` exists on the aggregates object only, not in
+`having` or in relation filters; compare `distinctCount` of the primary key
+there, which costs the same. A group type whose table has no suitable column is left out.
 
 ## Spatial aggregates
 
@@ -133,7 +137,7 @@ values as strings (`null` outside grouped aggregates), in `groupBy` order:
   allPosts {
     byAuthor: groupedAggregates(groupBy: [AUTHOR_ID]) {
       keys            # ["1"], ["2"], ...
-      distinctCount { id }
+      count
     }
   }
   allUsers {

@@ -22,6 +22,8 @@ const CutMark = `{  "pdbqCut":true  }`
 type setPage struct {
 	// clause is the LIMIT (and OFFSET) of the slice, starting on a new line.
 	clause string
+	// skips is set when the slice starts after the first row.
+	skips bool
 	// last is the position, counted from 1 before OFFSET applies, of the
 	// slice's last row when a row after it means the list was cut; "" when
 	// the request chose the size.
@@ -60,7 +62,7 @@ func (s *stmt) setPage(f *ast.Field, paged bool) (setPage, error) {
 				if n > int64(s.maxPageSize) {
 					return setPage{}, errPageSize("first", int(n), s.maxPageSize)
 				}
-				return setPage{clause: page(int(n))}, nil
+				return setPage{clause: page(int(n)), skips: offset != ""}, nil
 			}
 		}
 	}
@@ -69,7 +71,7 @@ func (s *stmt) setPage(f *ast.Field, paged bool) (setPage, error) {
 	if offset != "" {
 		last = "(" + last + " + " + offset + ")"
 	}
-	return setPage{clause: page(s.maxPageSize + 1), last: last}, nil
+	return setPage{clause: page(s.maxPageSize + 1), skips: offset != "", last: last}, nil
 }
 
 // column renders the select list entry numbering the slice's rows as n for
@@ -98,9 +100,23 @@ func cutItem(value, pos, last string) string {
 
 // setRows renders the scalar subquery body aggregating the rows of call, a
 // set-returning function call, into a JSON array: SELECT <array> AS data
-// FROM <rows>. jsonExpr and laterals compile the selection over rowAlias.
+// FROM <rows>. jsonExpr and laterals compile the selection over rowAlias;
+// they run only for the slice's rows, not for the ones it skips.
 func (s *stmt) setRows(page setPage, call, rowAlias, jsonExpr string, laterals []string) string {
 	sub := s.alias("s")
+	if page.skips {
+		number := ""
+		if page.last != "" {
+			number = ", row_number() OVER () AS __rn"
+		}
+		rows := fmt.Sprintf("SELECT *%s\nFROM %s AS %s%s", number, call, rowAlias, page.clause)
+		value := jsonExpr
+		if page.last != "" {
+			value = cutItem(value, rowAlias+".__rn", page.last)
+		}
+		return fmt.Sprintf("SELECT coalesce(json_agg(%s), '[]'::json) AS data\nFROM (\n%s\n) AS %s%s",
+			value, indent(rows), rowAlias, joinLaterals(laterals))
+	}
 	return fmt.Sprintf("SELECT coalesce(json_agg(%s), '[]'::json) AS data\nFROM (\n%s\n) AS %s",
 		page.item(sub+".data", sub),
 		indent(fmt.Sprintf("SELECT %s AS data%s\nFROM %s AS %s%s%s", jsonExpr, page.column(), call, rowAlias, joinLaterals(laterals), page.clause)),

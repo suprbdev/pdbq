@@ -72,7 +72,7 @@ SELECT json_build_object('posts', (SELECT coalesce(json_agg(CASE WHEN __s_5.n > 
     SELECT row_number() OVER (ORDER BY __t_6."id" ASC) AS __rn
     FROM "public"."posts" AS __t_6
     ORDER BY __t_6."id" ASC
-    LIMIT 2
+    LIMIT 1
   ) AS __s_7
   GROUP BY ()
 ) AS __q_9))) AS data

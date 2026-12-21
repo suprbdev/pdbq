@@ -29,7 +29,7 @@ FROM (
     ) AS __s_5
   ) AS __l_6 ON true
   LEFT JOIN LATERAL (
-    SELECT json_build_object('nodes', coalesce(json_agg(__s_11.ndata ORDER BY __s_11.__rn ASC) FILTER (WHERE __s_11.__rn <= $2), '[]'::json)) AS data
+    SELECT json_build_object('nodes', coalesce(json_agg(__s_11.ndata ORDER BY __s_11.__rn ASC), '[]'::json)) AS data
     FROM (
       SELECT json_build_object('commentsByPostIdList', __l_10.data) AS ndata, __t_7.__rn
       FROM (
@@ -37,7 +37,7 @@ FROM (
         FROM "public"."posts" AS __t_7
         WHERE __t_7."author_id" = __t_1."id"
         ORDER BY __t_7."id" ASC
-        LIMIT 2
+        LIMIT 1
       ) AS __t_7
       LEFT JOIN LATERAL (
         SELECT coalesce(json_agg(__s_9.data ORDER BY __s_9.__rn ASC), '[]'::json) AS data
@@ -53,5 +53,5 @@ FROM (
     GROUP BY ()
   ) AS __l_12 ON true
 ) AS __s_13
--- args: [1,1]
+-- args: [1]
 

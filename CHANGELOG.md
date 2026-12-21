@@ -12,6 +12,25 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `count` on `<Type>Aggregates`: the number of rows, in `aggregates` and in each
+  group of `groupedAggregates` (#176).
+
+### Changed
+
+- Connections and lists compute fields only for the rows they return (#175).
+  Rows skipped by `offset` or `distinctOn` no longer evaluate computed columns
+  and other fields, and neither does the row read to tell whether a next page
+  exists. That row is now read only when `hasNextPage` (`hasPreviousPage` with
+  `last`) is selected.
+- `distinctCount` of a column with a unique key of its own is a plain count,
+  and group keys are rendered once per group instead of once per row, except
+  for types whose equal values can differ (`numeric`, `citext`, nondeterministic
+  collations and others) (#176).
+- Schema caches from earlier versions are rejected (catalog format 12);
+  regenerate with `pdbq schema dump`.
+
 ## [1.3.1] - 2026-12-21
 
 ### Fixed

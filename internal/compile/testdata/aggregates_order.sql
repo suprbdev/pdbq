@@ -1,13 +1,13 @@
 -- field: allUsers
-SELECT json_build_object('nodes', coalesce(json_agg(__s_2.ndata ORDER BY __s_2.__rn ASC) FILTER (WHERE __s_2.__rn <= $1), '[]'::json)) AS data
+SELECT json_build_object('nodes', coalesce(json_agg(__s_2.ndata ORDER BY __s_2.__rn ASC), '[]'::json)) AS data
 FROM (
   SELECT json_build_object('id', __t_1."id") AS ndata, row_number() OVER (ORDER BY (SELECT count(*) FROM "public"."posts" AS __ro WHERE __ro."author_id" = __t_1."id") DESC NULLS LAST, (SELECT coalesce(sum(__ro."id"), '0') FROM "public"."posts" AS __ro WHERE __ro."author_id" = __t_1."id") ASC, __t_1."id" ASC) AS __rn
   FROM "public"."users" AS __t_1
   ORDER BY (SELECT count(*) FROM "public"."posts" AS __ro WHERE __ro."author_id" = __t_1."id") DESC NULLS LAST, (SELECT coalesce(sum(__ro."id"), '0') FROM "public"."posts" AS __ro WHERE __ro."author_id" = __t_1."id") ASC, __t_1."id" ASC
-  LIMIT 101
+  LIMIT 100
 ) AS __s_2
 GROUP BY ()
--- args: [100]
+-- args: null
 
 -- field: allUsers
 SELECT json_build_object('nodes', coalesce(json_agg(__s_2.ndata ORDER BY __s_2.__rn ASC) FILTER (WHERE __s_2.__rn <= $3), '[]'::json), 'pageInfo', json_build_object('hasNextPage', (count(*) > $3))) AS data

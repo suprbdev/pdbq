@@ -14,7 +14,7 @@ LEFT JOIN LATERAL (
     FROM "public"."posts" AS __t_3
     WHERE __t_3."author_id" = __t_1."id"
     ORDER BY __t_3."id" ASC
-    LIMIT 101
+    LIMIT 100
   ) AS __s_4
   GROUP BY ()
 ) AS __l_6 ON true

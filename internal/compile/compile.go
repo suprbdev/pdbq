@@ -163,6 +163,9 @@ type stmt struct {
 	// CTE holding rows inserted earlier in the same statement, which a
 	// plain table scan could not see within one snapshot).
 	overrides map[string]string
+	// repeating holds the aliases of the aggregated rows that come from a
+	// function call, which may return a row more than once.
+	repeating map[string]bool
 	// overrideAliases lists, per override row source, the aliases it was
 	// read under, so a caller can tell whether the override was used and
 	// which of its columns the statement references.
@@ -452,11 +455,7 @@ func (s *stmt) listJSON(t *introspect.Table, f *ast.Field, extraCond string, dep
 		plan.applyWindow(w)
 		s.streamed = append(s.streamed, w.id)
 	}
-	limit := plan.limit
-	if cut {
-		s.cuts = true
-		limit++
-	}
+	s.cuts = s.cuts || cut
 
 	alias := s.alias("t")
 	s.scoreList(alias, f)
@@ -465,7 +464,7 @@ func (s *stmt) listJSON(t *introspect.Table, f *ast.Field, extraCond string, dep
 		return "", err
 	}
 	scan := pageScan{
-		src: rowSource{table: t}, alias: alias, plan: plan, limit: limit, distinct: dcols,
+		src: rowSource{table: t}, alias: alias, plan: plan, lookAhead: cut, distinct: dcols,
 		terms: reorderForDistinct(s.orderTerms(t, f, alias), dcols),
 		cols:  []string{item + " AS data"}, laterals: laterals,
 	}
@@ -708,7 +707,7 @@ func (s *stmt) relationOrderSQL(term orderTerm, alias string) string {
 	}
 	expr, limit := sub+"."+quoteIdent(rel.Column), ""
 	if rel.Aggregate != nil {
-		expr = aggregateExpr(rel.Aggregate, sub)
+		expr = s.aggregateExpr(rel.Aggregate, sub)
 	} else if rel.Single {
 		limit = " LIMIT 1"
 	} else if !rel.ToOne() {
