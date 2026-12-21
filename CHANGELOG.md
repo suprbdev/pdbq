@@ -41,7 +41,6 @@ becomes the release notes of the next tag.
   directly, its relational `orderBy` values sort by the row's own column, it
   has no relational aggregates, and the cost estimate counts it as one row. See
   [Relations to a single row](docs/filtering.md#relations-to-a-single-row).
-
 - `@behavior +filterBy` and `+orderBy` (PostGraphile V5) opt a foreign key or
   computed column in under `advanced_filters.relations_opt_in` /
   `computed_opt_in`, as `@filterable` and `@sortable` do. They no longer log an
