@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-21
+
 ### Changed
 
 - `pdbq serve` in a container with a memory limit of 128 MiB or more sets
