@@ -187,6 +187,37 @@ func TestEnumName(t *testing.T) {
 	}
 }
 
+// keepEnumTable puts the fixture's event_type @enum table back in the catalog,
+// as introspection leaves it with "@behavior +*".
+func keepEnumTable(c *introspect.Catalog, comment string) {
+	c.EnumByRef("public.event_type").Comment = comment
+	c.Tables = append(c.Tables, &introspect.Table{
+		Schema: "public", Name: "event_type", Kind: introspect.RelTable, Comment: comment,
+		Columns: []*introspect.Column{
+			{Name: "code", Position: 1, PGType: "text", TypeSchema: "pg_catalog", BaseTypeSchema: "pg_catalog", NotNull: true},
+		},
+		PrimaryKey: &introspect.Constraint{Name: "event_type_pkey", Columns: []string{"code"}},
+		Privileges: introspect.Privileges{Select: true},
+	})
+}
+
+// TestKeptEnumTableNames: the enum of a readable @enum table never shares the
+// name of the table's object type.
+func TestKeptEnumTableNames(t *testing.T) {
+	for _, tc := range []struct{ tags, object, enum string }{
+		{"", "EventType", "EventTypeEnum"},
+		{"@name kind", "Kind", "KindEnum"},
+		{"@name kinds", "Kind", "Kinds"},
+		{"@enumName EventKind", "EventType", "EventKind"},
+		{"@enumName EventType", "EventType", "EventTypeEnum"},
+	} {
+		built := build(t, func(c *introspect.Catalog) {
+			keepEnumTable(c, "@enum\n@behavior +*\n"+tc.tags)
+		})
+		wantSDL(t, built.SDL, "type "+tc.object+" implements Node {", "enum "+tc.enum+" ", "typeCode: "+tc.enum+"!")
+	}
+}
+
 func TestBehaviorOmitAll(t *testing.T) {
 	built := build(t, func(c *introspect.Catalog) {
 		c.Table("public", "comments").Comment = "@behavior -* +select"

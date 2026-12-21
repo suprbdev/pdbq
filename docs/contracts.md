@@ -103,8 +103,8 @@ argument: in a `default: exclude` contract tag computed-column functions in
 along with their table.
 
 Logical `@foreignKey` relations go with either end but cannot be tagged on
-their own. `@enum` tables become enums at introspection and are not
-filtered.
+their own. `@enum` tables become enums at introspection and the enums
+are not filtered; a table kept with `@behavior +*` is, like any other.
 
 ## Security
 

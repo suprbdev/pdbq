@@ -57,6 +57,7 @@ commas. pdbq honours:
 | `-orderBy` | `@omit order` |
 | `+filterBy` / `+orderBy` | `@filterable` / `@sortable` on a foreign key or computed column; accepted without effect on a column |
 | `±aggregates`, `±groupedAggregates`, `±aggregates:filterBy`, `±aggregates:orderBy` (tables), `-aggregate`, `-groupBy` (columns) | see [Aggregates](aggregates.md#smart-comments) |
+| `+*` | on an `@enum` table: keep the table readable (see [Keeping the table](#keeping-the-table)); ignored with a warning elsewhere |
 | `±contract:<name>` | see [Contracts](#contracts) |
 
 The pre-V5 spellings `-filter` and `-order` still work (pdbr shares the
@@ -224,7 +225,8 @@ type Event implements Node {
   database stores the raw values.
 - **Descriptions** come from a column commented `@enumDescription`, falling
   back to a column named `description`.
-- The enum table itself **disappears from the API** (no type, queries, or
+- Unless [kept](#keeping-the-table), the enum table itself **disappears from
+  the API** (no type, queries, or
   mutations), and every single-column foreign key referencing the value column
   types its local column as the enum; those FKs generate no relation fields.
 - `@name` on the table renames the enum (`@name event_kind` → `EventKind`).
@@ -238,6 +240,31 @@ column; adding a row is DDL-adjacent — watch mode (or a restart) picks it up
 like any other schema change. Like `@costMultiplier`, the tag is applied
 during introspection and therefore works even with the `smart_comments`
 plugin disabled.
+
+### Keeping the table
+
+A lookup table that also carries labels, units or a sort order can stay
+readable next to its enum with PostGraphile V5's `@behavior +*`:
+
+```sql
+COMMENT ON TABLE unit IS E'@enum\n@behavior +* -insert -update -delete';
+```
+
+```graphql
+{ allItems { nodes { unit unitByUnit { label factor } } } }
+```
+
+- The table keeps its type, queries, mutations and relations, as without
+  `@enum`. The other tags apply to it as usual; a bare `@omit` or `-*` hides
+  it and leaves the enum.
+- Columns referencing it are still typed as the enum. The table's own value
+  column stays a `String` holding the raw value (`km`, not `KM`).
+- The enum takes an `Enum` suffix when it would share the name of the table's
+  type: `Unit` and `UnitEnum`. Adding `+*` to an existing `@enum` table
+  therefore renames its enum, unless `@enumName` gives it another name.
+- A row added through the API becomes an enum value only at the next
+  introspection (watch mode or a restart), so consider leaving the mutations
+  out as above.
 
 ## Tuning advanced_filters per object
 

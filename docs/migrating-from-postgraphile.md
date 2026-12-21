@@ -178,7 +178,8 @@ The `smart_comments` plugin reads the same `COMMENT` syntax. Supported tags:
   `-insert`, `-update`, `-delete`, `-filterBy` and `-orderBy` (mapped to the
   `@omit` actions), `-*` (a bare `@omit`, which later `+` tokens do not
   undo), `+filterBy` and `+orderBy` (as `@filterable` and `@sortable` in the
-  opt-in modes), `±contract:<name>` and the aggregates tokens
+  opt-in modes), `+*` on an `@enum` table (which stays readable),
+  `±contract:<name>` and the aggregates tokens
   (`±aggregates`, ...); the pre-V5 `-filter` / `-order` still work with a
   deprecation warning. Other V5 behaviors are ignored with a build-time
   warning, as are unknown `@omit` actions. Tags not listed above
