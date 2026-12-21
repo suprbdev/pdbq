@@ -34,6 +34,7 @@ import (
 	"github.com/suprbdev/pdbq/internal/plugins/simplenames"
 	"github.com/suprbdev/pdbq/internal/plugins/smartcomments"
 	"github.com/suprbdev/pdbq/internal/schema"
+	"github.com/suprbdev/pdbq/internal/server"
 )
 
 // App is a configured pdbq instance.
@@ -49,6 +50,14 @@ type App struct {
 	stops   []func()
 
 	watchReady <-chan struct{}
+
+	authn     *server.Authenticator
+	authnErr  error
+	authnOnce sync.Once
+
+	// serving holds the servers of the last Handler or Serve call by
+	// contract name ("" without contracts); nil before it and after Close.
+	serving atomic.Pointer[map[string]*server.Server]
 
 	metrics     *metrics.Metrics
 	metricsErr  error
@@ -313,6 +322,7 @@ func (a *App) WatchReady() <-chan struct{} {
 // Handler call, and does not require the context given to them to be
 // cancelled first.
 func (a *App) Close() {
+	a.serving.Store(nil)
 	a.watchMu.Lock()
 	stops := a.stops
 	a.stops = nil
@@ -517,6 +527,10 @@ func (a *App) Query(ctx context.Context, query string, vars map[string]any, oper
 // claims.json_setting, as for an HTTP request; roles.allowed does not
 // apply. request_settings.static applies too, and req.Settings stands in for
 // the headers of request_settings.headers. The role must pass pgexec.ValidRole.
+// req.Contract runs it on that contract's schema instead of the full one.
+//
+// Every call loads the catalog and builds the schema; use [App.ExecuteAs]
+// next to a running Handler.
 func (a *App) Execute(ctx context.Context, req exec.Request) (*exec.Result, error) {
 	if a.mintErr != nil {
 		return nil, a.mintErr
@@ -528,7 +542,7 @@ func (a *App) Execute(ctx context.Context, req exec.Request) (*exec.Result, erro
 	if err := a.Connect(ctx); err != nil {
 		return nil, err
 	}
-	built, err := a.BuildSchema(ctx, cat)
+	built, err := a.BuildContractSchema(ctx, cat, req.Contract)
 	if err != nil {
 		return nil, err
 	}

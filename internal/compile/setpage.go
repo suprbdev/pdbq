@@ -7,7 +7,6 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 
 	"github.com/suprbdev/pdbcore/introspect"
-	"github.com/suprbdev/pdbq/internal/schema"
 )
 
 // CutMark is the JSON text of the item that ends a list cut at
@@ -149,7 +148,7 @@ func (s *stmt) setValues(page setPage, fn *introspect.Function, shape fnShape, c
 // call, a call of a set-returning function, returns (see
 // schema.FieldMeta.Connection). Rows keep the function's order, and cursors
 // are offsets into the rows matching the filter. A selection reading the
-// whole row set besides the page (totalCount, aggregates) evaluates the
+// whole row set besides the page (totalCount, overRows) evaluates the
 // call once, into a CTE.
 func (s *stmt) functionConnection(t *introspect.Table, f *ast.Field, call string, depth int) (string, error) {
 	conn := *f
@@ -163,8 +162,7 @@ func (s *stmt) functionConnection(t *introspect.Table, f *ast.Field, call string
 	src := rowSource{table: t, call: call}
 	with := ""
 	for _, sub := range s.expandFor(f.SelectionSet, connType) {
-		m := s.fieldMeta(connType, sub.Name)
-		if sub.Name == "totalCount" || m != nil && (m.Kind == schema.KindAggregates || m.Kind == schema.KindGroupedAggregates) {
+		if sub.Name == "totalCount" || overRows(s.fieldMeta(connType, sub.Name)) {
 			src.call = s.alias("f")
 			with = fmt.Sprintf("WITH %s AS MATERIALIZED (\n  SELECT * FROM %s\n)\n", src.call, call)
 			break

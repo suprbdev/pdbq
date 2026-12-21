@@ -11,6 +11,10 @@ app := pdbq.New(cfg, pdbq.WithPlugins(myPlugin{}))
 app.Serve(ctx)
 ```
 
+[`examples/embed`](../examples/embed) is a complete program in a Go module of
+its own: two plugins, a custom route and the GraphQL handler in one binary.
+See [Embedding](#embedding-custom-routes-next-to-graphql).
+
 (Out-of-process plugins — go-plugin/wasm — are a possible future direction; these interfaces
 are the contract either way.)
 
@@ -57,8 +61,8 @@ against pdbcore alone and works in pdbr too. pdbq's `Kind*` constants
 Inside a request, the executor attaches the in-flight operation to the
 context before hooks and compilation run, so a `CompileHook` (whose
 `compile.Func` only receives a context) can read the verified claims, role,
-and operation metadata: `exec.OperationFromContext(ctx)` /
-`exec.ClaimsFromContext(ctx)`.
+and operation metadata: `pdbq.OperationFromContext(ctx)` /
+`pdbq.ClaimsFromContext(ctx)`.
 
 A `BeforeOperation` hook adds transaction-local settings to the operation
 through `op.Settings` (`op.Settings["app.tenant"] = "7"`), next to the ones
@@ -84,13 +88,134 @@ Errors a hook returns reach the client with an `extensions.code`
 ([errors.md](errors.md#plugins)): a `BeforeOperation` error that is a
 `*gqlerror.Error` carrying `Extensions["code"]` passes through unchanged,
 any other one becomes `operation_rejected` with its message; a
-`CompileHook` reports a client error with `compile.UserErrorf` (code
-`invalid_argument`) or `compile.UserErrorCodef(code, …)`, and any other
-compile error is `internal`.
+`CompileHook` or a [connection field](#connection-fields) reports a client
+error with `pdbq.UserErrorf` (code `invalid_argument`) or
+`pdbq.UserErrorCodef(code, …)`, and any other compile error is `internal`.
 
 Hooks compose middleware-style: call `next(...)` to continue the chain (the
 innermost link is pdbq's default behaviour). Ordering is deterministic —
 priority, then registration order.
+
+## Connection fields
+
+`SchemaBuilder.AddConnectionField` adds a field to every connection of a
+table: the root one, those of relations and those of
+[functions](functions.md#connections). Like `totalCount` and `aggregates`, it
+is computed over the connection's filtered rows, not over its page.
+
+```go
+func (sizeTotal) TransformSchema(_ context.Context, b *pdbq.SchemaBuilder) error {
+	err := b.AddConnectionField("public.item", pdbq.ConnectionField{
+		Name:    "sizeTotal",
+		Type:    "Int!",
+		Args:    []pdbq.Arg{{Name: "atLeast", Type: "Int!", Default: "0"}},
+		Columns: []string{"size"},
+		Compile: func(c *pdbq.ConnectionFieldContext) (string, error) {
+			size := c.Column("size")
+			return `SELECT coalesce(sum(` + size + `), 0) FROM ` + c.From +
+				` WHERE ` + c.Where + ` AND ` + size + ` >= ` + c.Bind(c.Args["atLeast"], "int"), nil
+		},
+	})
+	if errors.Is(err, pdbq.ErrNotExposed) {
+		return nil
+	}
+	return err
+}
+```
+
+`Compile` returns a `SELECT` of one row and one column, which pdbq puts into
+the operation's statement as a subquery. It runs for each time the field is
+selected, and builds the SQL from:
+
+| `ConnectionFieldContext` | |
+|---|---|
+| `From`, `Alias` | the FROM item of the rows and its alias |
+| `Where` | the condition selecting them: `filter`, `condition` and, on a relation, the parent row; never empty |
+| `Column(name)` | a column of the rows. Always refer to columns this way: in a mutation payload pdbq has to see which columns the field reads |
+| `Args` | the arguments, variables resolved and defaults applied. `Int` is an `int64`, `Float` a `float64`, `ID` and enum values a `string`, lists `[]any`, input objects `map[string]any`; an argument without a value or default is missing |
+| `Bind(value, type)` | a parameter of the statement, cast to the SQL type. Never write a value into the SQL |
+| `NewAlias(prefix)` | an alias unused in the statement |
+| `OrderBy(arg)` | the `ORDER BY` clause of an argument taking the table's own orderBy enum, `"[" + b.OrderByType(table) + "!]"`, ending with the primary key |
+| `Object(values)` | the selection as a JSON object, for a field returning an object type added to `SchemaBuilder.Objects`; `values` holds the SQL of each of its (scalar) fields |
+
+- **Security.** The subquery runs as the request's role, so row-level
+  security applies to the rows it reads. pdbq cannot tell what the SQL
+  reveals: list the columns whose values it does in `Columns`.
+  `AddConnectionField` then fails with `pdbq.ErrNotExposed` in a schema that
+  hides one of them (`@omit read`, a [contract](contracts.md)) or has no
+  connection of the table.
+- **Cost.** `Cost` (10 by default, like
+  [`aggregates.scan_cost`](aggregates.md)) is added to the operation's cost
+  estimate each time the field is selected. The page size does not bound
+  what the field reads; limit the size of its result yourself.
+- **Types.** `Type` may use the schema's types, a scalar declared with
+  `SchemaBuilder.AddScalar(name, description)`, or an object type. The value
+  is what `json_build_object` makes of the column.
+- A field cannot be combined with `distinctOn` in one connection
+  (`invalid_argument`), as `aggregates` cannot.
+- Rows of a function's connection come from one call of the function, shared
+  with the page, and may repeat.
+
+`examples/embed` has a histogram and a CSV export with an order and a limit
+of its own.
+
+## Embedding: custom routes next to GraphQL
+
+`App.Handler` returns the GraphQL server as an `http.Handler`. A route of your
+own can share its authentication, schema and row-level security:
+
+```go
+app := pdbq.New(cfg, pdbq.WithPlugins(histogram{}, export{}))
+defer app.Close()
+graphql, err := app.Handler(ctx)
+if err != nil {
+	return err
+}
+mux := http.NewServeMux()
+mux.Handle("/", graphql)
+mux.HandleFunc("GET /items.csv", func(w http.ResponseWriter, r *http.Request) {
+	id, err := app.Authenticate(r)
+	if err != nil {
+		pdbq.WriteAuthError(w, err)
+		return
+	}
+	res, err := app.ExecuteAs(r.Context(), id, pdbq.ExecRequest{
+		Query:            `{ allItems { csv } }`,
+		StatementTimeout: 5 * time.Second,
+	})
+	…
+})
+```
+
+- **`Authenticate(r)`** applies the rules of `/graphql` and returns the
+  request's `Identity`: the claims, the role and the settings of
+  [`request_settings.headers`](rls.md#request-settings). A refusal is a
+  `*pdbq.AuthError` with the HTTP status, the error code and the
+  `WWW-Authenticate` challenge; `WriteAuthError` answers with it as
+  `/graphql` does.
+- **`ExecuteAs(ctx, id, req)`** runs a GraphQL request on the schema being
+  served. It follows watch-mode rebuilds and has the document cache, hooks,
+  limits and metrics of `/graphql`. GraphQL errors are in the result; the
+  returned error means that the request did not start. `App.Execute`, by
+  contrast, loads the catalog and builds the schema on every call.
+  - `req.StatementTimeout` lowers `statement_timeout` for the request; it
+    never raises the configured one.
+  - `req.Settings` adds transaction-local settings.
+  - With [contracts](contracts.md), `req.Contract` must name one.
+  - `server.request_timeout` and the persisted-query allowlist do not apply:
+    bound the request with `ctx`, and never pass a client's query text on
+    where `/graphql` would refuse it. The CSRF check does not apply either;
+    a route that writes needs its own if cookies authenticate it.
+- **`RunAs(ctx, id, fn)`** calls `fn` in a transaction with the identity's
+  role, claims and settings, for SQL of your own such as an `ETag` query.
+  `fn` may run again after a serialization failure. `App.Pool` runs as the
+  connection role instead, which usually bypasses row-level security.
+
+`ExecuteAs` and `RunAs` return `pdbq.ErrNotServing` before `Handler` or
+`Serve` has built the schema and after `Close`. An `Identity` can also be
+written by hand (`pdbq.Identity{Role: "worker"}`); `roles.allowed` is not
+checked then, and with `roles.switch` on, one without a role is refused with
+`pdbq.ErrNoRole`.
 
 ## Built-in plugins and their settings
 

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -18,7 +17,6 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 
-	"github.com/suprbdev/pdbcore/pgexec"
 	"github.com/suprbdev/pdbq/internal/errcode"
 	"github.com/suprbdev/pdbq/internal/exec"
 	"github.com/suprbdev/pdbq/internal/subscribe"
@@ -421,16 +419,13 @@ func (c *wsSession) authenticate(payload json.RawMessage) error {
 	if authz := initAuthorization(payload); authz != "" {
 		r.Header.Set("Authorization", authz)
 	}
-	claims, role, err := c.s.auth.Authenticate(r)
+	id, err := Authenticate(c.s.auth, c.s.cfg.RequestSettings, r)
 	if err != nil {
 		return err
 	}
-	if role != "" && !pgexec.ValidRole(role) {
-		return fmt.Errorf("role %q is not allowed", role)
-	}
-	exp := claimExpiry(claims)
+	exp := claimExpiry(id.Claims)
 	c.mu.Lock()
-	c.claims, c.role, c.expires, c.acked = claims, role, exp, true
+	c.claims, c.role, c.expires, c.acked = id.Claims, id.Role, exp, true
 	c.mu.Unlock()
 	close(c.inited)
 	if !exp.IsZero() {

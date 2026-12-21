@@ -94,6 +94,9 @@ const (
 	// field of a connection (aggregates plugin): one aggregates object per
 	// group of the filtered row set.
 	KindGroupedAggregates FieldKind = "grouped_aggregates"
+	// KindConnectionField is a field a plugin added to a connection with
+	// [Builder.AddConnectionField]; Meta.Compile renders it.
+	KindConnectionField FieldKind = "connection_field"
 	// KindAggregateKeys is the keys field of an aggregates object: the
 	// stringified group keys, null outside groupedAggregates.
 	KindAggregateKeys FieldKind = "aggregate_keys"
@@ -192,6 +195,8 @@ type FieldMeta struct {
 	// update or delete are the input's fields bound to KeyColumns
 	// ([Built.InputColumns]), or its nodeId field with NodeID set.
 	Values string
+	// Compile renders a KindConnectionField field.
+	Compile ConnectionFieldFunc
 	// Score binds a KindScore field to its reference argument and
 	// expression.
 	Score *Score
@@ -200,7 +205,8 @@ type FieldMeta struct {
 	Contrib *ContribValue
 	// ScanCost is a flat surcharge the executor's cost estimate adds for a
 	// field that reads a whole filtered row set rather than a page (the
-	// aggregates plugin's aggregates and groupedAggregates fields). A
+	// aggregates plugin's aggregates and groupedAggregates fields, a
+	// [ConnectionField]). A
 	// list-typed field with a ScanCost also multiplies its selection by the
 	// list fan-out assumption, even inside a connection.
 	ScanCost int

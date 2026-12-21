@@ -623,6 +623,9 @@ func (x *incRun) newTruncations(res *Result) []Truncation {
 // record in turn.
 func (x *incRun) deliver(q pgexec.Querier) error {
 	x.q = q
+	if err := lowerStatementTimeout(x.ctx, q, x.op); err != nil {
+		return err
+	}
 	res, streamed := x.run(x.plan.strip(x.plan.sel))
 	x.initial = res
 	x.newTruncations(res)
