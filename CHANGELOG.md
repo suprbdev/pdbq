@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-21
+
 ### Added
 
 - `pdbq serve` logs the pool size next to the server's `max_connections`, its
