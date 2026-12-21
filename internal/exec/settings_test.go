@@ -34,18 +34,22 @@ func TestOperationSettings(t *testing.T) {
 			want: map[string]string{"app.media_url": "m", "app.locale": "de"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &fakeBatch{attempts: []attempt{{}}}
+			f := &fakeBatch{attempts: []attempt{{stmts: map[string]outcome{"a": {raw: `1`}}}}}
 			e := newBatchExecutor(t, Options{Settings: tc.static}, f)
 			e.Hooks = tc.hooks
-			res := e.Execute(context.Background(), Request{Query: `{ __typename }`, Settings: tc.request})
-			if got, want := resultJSON(t, res), `{"data":{"__typename":"Query"}}`; got != want {
-				t.Fatalf("response = %s, want %s", got, want)
+			query := `{ a: userById(id: 1) { id } }`
+			if tc.want == nil {
+				query = `{ __typename }`
 			}
+			res := e.Execute(context.Background(), Request{Query: query, Settings: tc.request})
 			if tc.want == nil {
 				if len(f.calls) != 0 {
 					t.Fatalf("a transaction without settings: %+v", f.calls)
 				}
 				return
+			}
+			if got, want := resultJSON(t, res), `{"data":{"a":1}}`; got != want {
+				t.Fatalf("response = %s, want %s", got, want)
 			}
 			if len(f.calls) != 1 || !f.calls[0].opts.RLS || !reflect.DeepEqual(f.calls[0].id.Settings, tc.want) {
 				t.Fatalf("calls = %+v, want one with settings %v", f.calls, tc.want)

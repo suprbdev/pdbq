@@ -22,6 +22,7 @@ import (
 	"github.com/suprbdev/pdbcore/confx/cliflags"
 	pgcontrib "github.com/suprbdev/pdbcore/contrib"
 	"github.com/suprbdev/pdbcore/maxprocs"
+	"github.com/suprbdev/pdbcore/memlimit"
 	"github.com/suprbdev/pdbcore/pgexec"
 	"github.com/suprbdev/pdbq"
 	"github.com/suprbdev/pdbq/internal/config"
@@ -192,6 +193,7 @@ func serveCmd() *cobra.Command {
 			app := pdbq.New(cfg)
 			defer app.Close()
 			maxprocs.FitQuota(app.Log)
+			memlimit.FitLimit(app.Log)
 			return app.Serve(signalContext())
 		},
 	}

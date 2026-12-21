@@ -12,6 +12,20 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Changed
+
+- `pdbq serve` in a container with a memory limit of 128 MiB or more sets
+  `GOMEMLIMIT` to that limit less the larger of 20% and 64 MiB, and `GOGC` to 400,
+  and logs so: garbage collection takes less CPU, and the process uses more
+  memory within the limit. The `GOMEMLIMIT` and `GOGC` environment variables win
+  (#191). See
+  [Performance tuning](docs/deployment.md#performance-tuning).
+- A query or mutation that runs no SQL (`__typename`, `__schema`, `__type`, or
+  only fields that fail to compile) no longer takes a pool connection, so a busy
+  pool does not delay it (#190). It also no longer fails when the database is
+  down or the caller's role does not exist; use `/readyz` to check the database.
+  Hooks that set `Operation.ForceTx` still get a transaction.
+
 ## [1.7.0] - 2026-12-21
 
 ### Added
