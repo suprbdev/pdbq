@@ -164,6 +164,56 @@ Check the result under real traffic with the pool metrics
 [deployment.md](deployment.md#performance-tuning)). Programs that embed pdbq
 call `App.Tune`, which returns the same report (`pdbcore/tune`).
 
+### --measure: replay your own queries
+
+The best pool size also depends on the queries. `--measure` replays your own
+operations at several settings and suggests the one that serves the goal
+best, with a table of the measurements:
+
+```console
+$ pdbq tune --goal throughput --db-cpus 8 --measure ./operations/
+```
+
+**It puts load on the database: do not run it against production.** It says
+so before it starts, and Ctrl-C stops it and reports what ran.
+
+The operations come from a directory of `.graphql` files, one query
+operation each, with its variables in a `.json` file of the same name
+(`user.graphql`, `user.json`), from one such `.graphql` file, or from a
+persisted query file (`persisted_queries.path` format, hash to document) with
+the variables in `<name>.variables.json`, mapping the same hashes to
+variables. A mutation or subscription is an error, and every operation runs
+once before the measurement starts: one that fails stops it.
+
+How it measures:
+
+- The operations run in this process through the executor, on pools of their
+  own whose connections set `default_transaction_read_only`, so nothing can
+  write. `--role` and `--claims` set the identity, as for `pdbq query`; row
+  level security changes the cost of a query.
+- Pool sizes rise from half the estimate by half each step, up to
+  `--max-conns` and what the database has room for, and stop once
+  throughput gains less than 5% or p99 gets 50% worse. When an operation has
+  several root fields, `transactions.parallel_fields` 2 and 4 are tried at
+  the best size.
+- Every run warms up first (`--warmup`, 1s), then measures for `--run-time`
+  (3s). Every setting runs `--rounds` times (3), in alternating order; the
+  table shows the medians and the spread between rounds. The choice is the
+  smallest setting whose rounds overlap those of the best, or for `balanced`
+  and `small` whose median is within 5% or 10% of the best's; for `latency`
+  the same on p99, with at most 4 clients.
+- `--concurrency` clients (32) send the operations. They share this
+  process's CPU with pdbq, which the output states; `GOMAXPROCS`, `GOGC` and
+  `GOMEMLIMIT` are fitted as `serve` fits them.
+- `--max-time` (5m) bounds the whole measurement; the statement timeout of
+  the configuration applies.
+- The output lists the largest tables of the exposed schemas and warns when
+  the largest has fewer than 10,000 rows or none was analyzed: a small test
+  database gives wrong advice.
+
+`GOGC` is not measured: the memory it costs only shows under sustained load.
+`App.TuneMeasure` runs the same from Go.
+
 ## Shell completions
 
 `pdbq completion bash|zsh|fish|powershell` prints a completion script for the
