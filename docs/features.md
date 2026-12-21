@@ -86,6 +86,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] Point-in-time lookup per temporal key (`roomBookingByRoomId(roomId:, at:)` → `valid_at @> $n`; no exact-tuple lookup or upsert for `WITHOUT OVERLAPS` keys)
 - [x] Forward relations (FK → parent object field, `userByAuthorId`)
 - [x] Backward relations (FK → child connection field with full connection args, `postsByAuthorId`)
+- [x] Backward relations over a unique foreign key as a nullable object (`profileByUserId`), opt-in with `schema.single_relations` — see [Relations to a single row](filtering.md#relations-to-a-single-row)
 - [x] PostGraphile v4 names by default; names never depend on collisions: a relation named like another field of its type is a schema build error (fix with `@fieldName` / `@foreignFieldName`), a payload relation named like a payload field is left out of that payload
 - [x] Temporal (`PERIOD`) foreign keys joined by overlap (`&&`) in every relation surface; the forward side is a connection (a child may reference several parent rows)
 - [x] Arbitrarily nested relation selections, compiled to one SQL statement (lateral joins, no N+1)

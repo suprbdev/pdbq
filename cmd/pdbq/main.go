@@ -98,6 +98,7 @@ func configFlags(cmd *cobra.Command) {
 	fs.Bool("schema.function_connections", false, "expose functions returning SETOF a table as connections")
 	fs.Bool("schema.expose_partitions", false, "expose partitions of partitioned tables as tables")
 	fs.Bool("schema.domains", true, "expose domains over built-in scalars as custom scalars")
+	fs.Bool("schema.single_relations", false, "expose backward relations over a unique foreign key as a single object")
 	fs.String("auth.mode", "jwt", "credential source: jwt|headers|none")
 	fs.Bool("roles.switch", true, "run each request as its resolved role (SET LOCAL ROLE)")
 	fs.String("roles.anonymous", "", "role of requests without credentials (empty refuses them with 401)")

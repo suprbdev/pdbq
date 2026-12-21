@@ -661,8 +661,8 @@ func (s *stmt) orderExprSQL(t *introspect.Table, term orderTerm, alias string) s
 }
 
 // relationOrderSQL renders the correlated scalar subquery for a relational
-// order term. Forward relations select the sort column off the single
-// referenced row; reverse relations, and forward ones over a PERIOD foreign
+// order term. To-one relations select the sort column off the single
+// related row; reverse relations, and forward ones over a PERIOD foreign
 // key, aggregate it over the related rows (MIN for ASC terms, MAX for DESC),
 // yielding NULL when no related row exists so those rows sort last
 // (renderOrder emits NULLS LAST for descending terms); an aggregate binding
@@ -677,18 +677,20 @@ func (s *stmt) relationOrderSQL(term orderTerm, alias string) string {
 	} else {
 		join = s.fkJoinSQL(rel.FK, sub, alias, false)
 	}
-	expr := sub + "." + quoteIdent(rel.Column)
+	expr, limit := sub+"."+quoteIdent(rel.Column), ""
 	if rel.Aggregate != nil {
 		expr = aggregateExpr(rel.Aggregate, sub)
-	} else if !rel.Forward || !rel.FK.ReferencesOne() {
+	} else if rel.Single {
+		limit = " LIMIT 1"
+	} else if !rel.ToOne() {
 		agg := "MIN"
 		if term.desc {
 			agg = "MAX"
 		}
 		expr = agg + "(" + expr + ")"
 	}
-	return fmt.Sprintf("(SELECT %s FROM %s AS %s WHERE %s)",
-		expr, s.sourceRef(rel.Table, sub), sub, join)
+	return fmt.Sprintf("(SELECT %s FROM %s AS %s WHERE %s%s)",
+		expr, s.sourceRef(rel.Table, sub), sub, join, limit)
 }
 
 func (s *stmt) orderClause(t *introspect.Table, f *ast.Field, alias string) string {

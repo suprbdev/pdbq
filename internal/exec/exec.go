@@ -1358,7 +1358,7 @@ func filterAggregateCost(built *schema.Built, typeName string, v any) int {
 			if rel == nil || rel.Exists {
 				continue
 			}
-			if rel.Forward && rel.FK.ReferencesOne() {
+			if rel.ToOne() {
 				cost += filterAggregateCost(built, rel.FilterType, val)
 				continue
 			}

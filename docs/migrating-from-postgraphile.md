@@ -43,6 +43,7 @@ noise.
 | `node(nodeId:)`, `nodeId: ID!` | same | same |
 | forward relation `userByAuthorId` | `userByAuthorId` | `author` |
 | backward relation `postsByAuthorId` | `postsByAuthorId` | `posts` |
+| backward relation over a unique foreign key `profileByUserId` (an object) | `profilesByUserId` (a connection); `profileByUserId` with `schema.single_relations: true` | `profiles`; `profile` with `schema.single_relations: true` |
 | mutation `createUser`, `updateUserById`, `deleteUserById` | `createUser`, `updateUserById`, `deleteUserById` | `createUser`, `updateUser`, `deleteUser` |
 
 - **The default naming is PostGraphile v4's.** The opt-in `simple_names`
@@ -56,6 +57,13 @@ noise.
   with `@fieldName` / `@foreignFieldName` on the constraint. A payload's
   forward relation named like a payload field (`query`, the row, the edge)
   is left out of that payload.
+- **Backward relations over a unique foreign key are connections by
+  default.** When the referencing columns are a primary key or unique
+  constraint, PostGraphile exposes the one possible row as a nullable object.
+  Set `schema.single_relations: true` for the same shape
+  ([Relations to a single row](filtering.md#relations-to-a-single-row));
+  without it clients read `profilesByUserId { nodes { … } }` and filter
+  through `some`.
 - **Filter types** are `<Type>Filter` with `<Scalar>Filter` operator types
   (`StringFilter`), and order-by enums are `<Types>OrderBy` with
   `<COLUMN>_ASC|_DESC` values. There is no `PRIMARY_KEY_ASC` and no
@@ -287,7 +295,8 @@ closest key.
 ## Migration order
 
 1. Run pdbq next to PostGraphile against the same database, with
-   `filters.indexed_only: false`, and diff the two schemas.
+   `filters.indexed_only: false` and `schema.single_relations: true`, and diff
+   the two schemas.
 2. Set `auth`, `roles` and `claims` to match your tokens, and check one policy
    per role end to end ([quickstart](quickstart.md#secure-setup)).
 3. Decide on naming: keep v4's names (the default), or enable

@@ -346,8 +346,9 @@ func functionFixtures() []*introspect.Function {
 // against the catalog extended with temporalTables, through the
 // advanced_filters and nested_mutations plugins (nested_* ones too), contrib_*
 // against the contrib fixture catalog with the contrib plugin, aggregates_*
-// against buildAggregates, connections_* against buildConnections, omit_* against buildOmit, nestedrow_* against
-// buildNestedRows.
+// against buildAggregates, connections_* against buildConnections, omit_* against
+// buildOmit, nestedrow_* against buildNestedRows, singlerel_* against
+// buildSingleRelations through its plugins.
 func TestGolden(t *testing.T) {
 	plain := build(t)
 	aggBuilt := buildAggregates(t)
@@ -359,6 +360,7 @@ func TestGolden(t *testing.T) {
 	computedSpatialBuilt := buildComputedSpatial(t)
 	connectionsBuilt := buildConnections(t)
 	nestedRowsBuilt := buildNestedRows(t)
+	singleBuilt, singleReg := buildSingleRelations(t)
 
 	files, err := filepath.Glob(filepath.Join("testdata", "*.graphql"))
 	if err != nil || len(files) == 0 {
@@ -395,6 +397,10 @@ func TestGolden(t *testing.T) {
 		if strings.HasPrefix(name, "temporal") || strings.HasPrefix(name, "nested_") {
 			built = temporal
 			compileFn = temporalReg.CompileChain(nil, compile.New(built).Compile)
+		}
+		if strings.HasPrefix(name, "singlerel_") {
+			built = singleBuilt
+			compileFn = singleReg.CompileChain(nil, compile.New(built).Compile)
 		}
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile(file)

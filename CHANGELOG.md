@@ -25,6 +25,18 @@ becomes the release notes of the next tag.
   `filter`, `totalCount` and `pageInfo`, keeping the function's row order.
   `@connection` / `@connection off` on a function overrides it. See
   [docs/functions.md](docs/functions.md).
+- `schema.single_relations` (off by default) exposes a backward relation whose
+  foreign key columns are a primary key or unique constraint as a nullable
+  object with a singular name (`profileByUserId: Profile`), as PostGraphile
+  does, instead of a connection. Its relation filter takes the child's filter
+  directly, its relational `orderBy` values sort by the row's own column, it
+  has no relational aggregates, and the cost estimate counts it as one row. See
+  [Relations to a single row](docs/filtering.md#relations-to-a-single-row).
+
+### Documentation
+
+- `docs/migrating-from-postgraphile.md` lists the single-object backward
+  relations and how to turn them on.
 
 ## [1.0.2] - 2026-12-21
 

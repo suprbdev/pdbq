@@ -52,6 +52,7 @@ const (
 	KindPayloadDeletedNodeID   Kind = "payload_deleted_node_id"   // DeleteUserPayload -> deletedUserNodeId
 	KindRelationForward        Kind = "relation_forward"          // FK -> parent object field (userByAuthorId)
 	KindRelationBackward       Kind = "relation_backward"         // reverse FK -> child list field (postsByAuthorId)
+	KindRelationBackwardOne    Kind = "relation_backward_one"     // reverse FK over a unique key -> child object field (userProfileByUserId)
 	KindRelationForwardMany    Kind = "relation_forward_many"     // PERIOD FK -> parent connection field (roomBookingsByRoomIdAndValidAt)
 	KindFunctionField          Kind = "function_field"            // pg function -> query/mutation field
 	KindFunctionInput          Kind = "function_input"            // volatile function -> input object type (LoginInput)
@@ -127,7 +128,7 @@ func Default(kind Kind, in Input) string {
 		return inflect.UpperCamel(in.Value) + "Payload"
 	case KindPayloadDeletedNodeID:
 		return "deleted" + inflect.UpperCamel(inflect.Singularize(in.Table)) + "NodeId"
-	case KindRelationForward:
+	case KindRelationForward, KindRelationBackwardOne:
 		return inflect.LowerCamel(inflect.Singularize(in.Table)) + "By" + inflect.ByColumns(in.Columns)
 	case KindRelationBackward, KindRelationForwardMany:
 		return inflect.LowerCamel(inflect.Pluralize(inflect.Singularize(in.Table))) + "By" + inflect.ByColumns(in.Columns)

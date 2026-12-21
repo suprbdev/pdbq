@@ -246,10 +246,9 @@ type Incremental struct {
 	MaxResponses    int           `koanf:"max_responses" doc:"Incremental responses (HTTP and WebSocket) holding a transaction at once, over every contract; a request beyond it is answered by one result, with the defer and stream directives ignored. Must stay below database.max_conns so other requests still get a connection."`
 }
 
-// Schema is confx.Schema plus function_connections, expose_partitions and
-// domains. It repeats the
-// shared fields rather than embedding confx.Schema so composite literals
-// keep naming them directly.
+// Schema is confx.Schema plus function_connections, expose_partitions, domains
+// and single_relations. It repeats the shared fields rather than embedding
+// confx.Schema so composite literals keep naming them directly.
 type Schema struct {
 	Schemas             []string `koanf:"schemas" doc:"PostgreSQL schemas to expose."`
 	CachePath           string   `koanf:"cache_path" doc:"Boot from this schema cache file instead of introspecting (see pdbq schema dump)."`
@@ -257,6 +256,7 @@ type Schema struct {
 	FunctionConnections bool     `koanf:"function_connections" doc:"Expose query functions and computed columns returning SETOF a table as connections (first, offset, after, filter, totalCount) instead of lists. Off by default because it changes the type of existing fields; an @connection smart comment on a function turns it on, @connection off keeps the list."`
 	ExposePartitions    bool     `koanf:"expose_partitions" doc:"Expose the partitions of partitioned tables as tables of their own. Off by default: their rows are reachable through the partitioned parent."`
 	Domains             bool     `koanf:"domains" doc:"Expose each domain over a built-in scalar type as a custom scalar named after it (PostGraphile's behaviour), described by its comment and constraints. Disable to type domain columns and arguments as their base type."`
+	SingleRelations     bool     `koanf:"single_relations" doc:"Expose a backward relation whose foreign key columns are a primary key or unique constraint, so that at most one row references the parent, as a nullable object with a singular name (userProfileByUserId, PostGraphile's behaviour) instead of a connection. Off by default: it changes the relation's field, filter and nested-mutation names."`
 }
 
 // Shared returns the confx.Schema part of s.
