@@ -448,9 +448,20 @@ func (b *Builder) addPageInfo() {
 	}
 }
 
+// enumTypeName is the GraphQL name of e. The enum of an @enum table that stays
+// in the schema (@behavior +*) takes an Enum suffix when it would share the
+// name of the table's object type.
+func (b *Builder) enumTypeName(e *introspect.Enum) string {
+	name := b.Inflect(inflect.KindEnumTypeName, inflect.Input{Schema: e.Schema, Enum: e.Name})
+	if b.Catalog.HasEnumTable(e) && name == b.Inflect(inflect.KindTypeName, inflect.Input{Schema: e.Schema, Table: e.Name}) {
+		name += "Enum"
+	}
+	return name
+}
+
 func (b *Builder) addEnums() {
 	for _, e := range b.Catalog.Enums {
-		name := b.Inflect(inflect.KindEnumTypeName, inflect.Input{Schema: e.Schema, Enum: e.Name})
+		name := b.enumTypeName(e)
 		en := &Enum{Name: name, Description: e.Comment}
 		seen := map[string]bool{}
 		for i, v := range e.Values {
@@ -525,9 +536,9 @@ func (b *Builder) baseTypeForColumn(c *introspect.Column) string {
 	base := ""
 	pg := strings.TrimPrefix(c.PGType, "_")
 	if e := b.Catalog.EnumByRef(c.EnumRef); e != nil {
-		base = b.Inflect(inflect.KindEnumTypeName, inflect.Input{Schema: e.Schema, Enum: e.Name})
+		base = b.enumTypeName(e)
 	} else if e := b.Catalog.Enum(c.TypeSchema, pg); e != nil {
-		base = b.Inflect(inflect.KindEnumTypeName, inflect.Input{Schema: e.Schema, Enum: e.Name})
+		base = b.enumTypeName(e)
 	} else if tn, ok := b.TypeForComposite[tableKey(ValueType(c))]; ok {
 		base = tn
 	} else if t := RowTable(b.Catalog, c); t != nil {
@@ -1752,7 +1763,7 @@ func (b *Builder) functionReturnBase(f *introspect.Function, mint bool) (string,
 	elem := strings.TrimPrefix(ret.PGType, "_")
 	key := tableKey(ret.TypeSchema, elem)
 	if e := b.Catalog.Enum(ret.TypeSchema, elem); e != nil {
-		return b.Inflect(inflect.KindEnumTypeName, inflect.Input{Schema: e.Schema, Enum: e.Name}), true
+		return b.enumTypeName(e), true
 	}
 	if tn, ok := b.TypeForComposite[key]; ok && (!mint || key != b.Options.JWTType) {
 		return tn, true
@@ -2099,7 +2110,7 @@ func (b *Builder) Build() (*Built, error) {
 		ContribTypes:        b.contribTypes,
 	}
 	for _, e := range b.Catalog.Enums {
-		built.EnumTypeForPG[e.Schema+"."+e.Name] = b.Inflect(inflect.KindEnumTypeName, inflect.Input{Schema: e.Schema, Enum: e.Name})
+		built.EnumTypeForPG[e.Schema+"."+e.Name] = b.enumTypeName(e)
 	}
 	for _, t := range b.Catalog.Tables {
 		if tn, ok := b.TypeForTable[tableKey(t.Schema, t.Name)]; ok {

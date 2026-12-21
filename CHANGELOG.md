@@ -12,6 +12,15 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `@behavior +*` (PostGraphile V5) on an `@enum` table keeps the table and its
+  relations in the API next to the enum, for lookup tables that carry labels,
+  units or sort orders. The enum takes an `Enum` suffix when it would share the
+  name of the table's type (`Unit`, `UnitEnum`). The token used to be ignored
+  with a warning. See
+  [Keeping the table](docs/smart-comments.md#keeping-the-table).
+
 ## [1.1.0] - 2026-12-21
 
 ### Added
