@@ -74,7 +74,7 @@ func filterHarness(f testing.TB) (func(t testing.TB, email, tag string, n int) [
 	const query = `query ($e: String, $tag: [String!], $n: Int!, $h: KeyValueHash, $b: Boolean!, $d: Datetime, $ip: InternetAddress, $ips: [InternetAddress!], $cfg: String, $vec: [Float!], $fl: Float!, $sv: String!, $vv: [Float!]!, $k: String!) {
 		allUsers(filter: {
 			and: [
-				{email: {like: $e, startsWith: $e}}
+				{email: {like: $e, startsWith: $e, includes: $e, includesInsensitive: $e, startsWithInsensitive: $e, endsWithInsensitive: $e, equalToInsensitive: $e}}
 				{or: [{id: {greaterThan: $n}}, {tags: {contains: $tag}}]}
 				{settings: {pathExists: $e, pathMatch: $e}}
 			]
@@ -83,7 +83,7 @@ func filterHarness(f testing.TB) (func(t testing.TB, email, tag string, n int) [
 			filter: {
 				search: {matches: $e, matchesWebsearch: $e, config: $cfg}
 				title: {similarTo: $e, wordSimilarTo: $e, strictWordSimilarTo: $e}
-				slug: {equalTo: $e, in: $tag, likeInsensitive: $e, startsWith: $e}
+				slug: {equalTo: $e, in: $tag, likeInsensitive: $e, startsWith: $e, includesInsensitive: $e, equalToInsensitive: $e}
 				attrs: {containsKey: $e, containsAllKeys: $tag, contains: $h, equalTo: $h}
 				path: {ancestorOf: $e, matchesLquery: $e, matchesAnyLquery: $tag, in: $tag}
 				paths: {descendantOf: $e, equalTo: $tag}

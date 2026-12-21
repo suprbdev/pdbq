@@ -3,12 +3,12 @@ SELECT json_build_object('nodes', coalesce(json_agg(__s_2.ndata ORDER BY __s_2._
 FROM (
   SELECT json_build_object('id', __t_1."id", 'slug', __t_1."slug") AS ndata, row_number() OVER (ORDER BY __t_1."id" ASC) AS __rn
   FROM "public"."documents" AS __t_1
-  WHERE __t_1."slug" OPERATOR("ext".~~) $1::"ext".citext AND __t_1."slug" OPERATOR("ext".=) $2::"ext".citext AND __t_1."slug" OPERATOR("ext".>) $3::"ext".citext AND __t_1."slug" OPERATOR("ext".=) ANY($4::text[]::"ext".citext[]) AND __t_1."slug" OPERATOR("ext".~~) $5::"ext".citext AND __t_1."slug" OPERATOR("ext".~~*) $6::"ext".citext AND __t_1."slug" OPERATOR("ext".<>) ALL($7::text[]::"ext".citext[]) AND __t_1."slug" OPERATOR("ext".~~) $8::"ext".citext
+  WHERE __t_1."slug" OPERATOR("ext".~~) $1::"ext".citext AND __t_1."slug" OPERATOR("ext".~~*) $2::"ext".citext AND __t_1."slug" OPERATOR("ext".=) $3::"ext".citext AND __t_1."slug" OPERATOR("ext".=) $4::"ext".citext AND __t_1."slug" OPERATOR("ext".>) $5::"ext".citext AND __t_1."slug" OPERATOR("ext".=) ANY($6::text[]::"ext".citext[]) AND __t_1."slug" OPERATOR("ext".~~) $7::"ext".citext AND __t_1."slug" OPERATOR("ext".~~*) $8::"ext".citext AND __t_1."slug" OPERATOR("ext".~~) $9::"ext".citext AND __t_1."slug" OPERATOR("ext".~~*) $10::"ext".citext AND __t_1."slug" OPERATOR("ext".<>) ALL($11::text[]::"ext".citext[]) AND __t_1."slug" OPERATOR("ext".~~) $12::"ext".citext AND __t_1."slug" OPERATOR("ext".~~*) $13::"ext".citext
   ORDER BY __t_1."id" ASC
   LIMIT 100
 ) AS __s_2
 GROUP BY ()
--- args: ["%\\%o","Hello","a",["A","b"],"he%","%LO",["c"],"he\\_%"]
+-- args: ["%\\%o","%\\%O","Hello","HELLO","a",["A","b"],"%e\\_l%","%L\\%%","he%","%LO",["c"],"he\\_%","HE\\_%"]
 
 -- field: allDocuments
 SELECT json_build_object('nodes', coalesce(json_agg(__s_2.ndata ORDER BY __s_2.__rn ASC), '[]'::json)) AS data

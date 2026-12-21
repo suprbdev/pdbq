@@ -392,6 +392,20 @@ func (s *stmt) oneOp(col *introspect.Column, ref, op string, val any) (string, e
 	case "endsWith":
 		str, _ := val.(string)
 		return ref + " LIKE " + s.param("%"+escapeLike(str)), nil
+	case "includes":
+		str, _ := val.(string)
+		return ref + " LIKE " + s.param("%"+escapeLike(str)+"%"), nil
+	case "includesInsensitive":
+		str, _ := val.(string)
+		return ref + " ILIKE " + s.param("%"+escapeLike(str)+"%"), nil
+	case "startsWithInsensitive":
+		str, _ := val.(string)
+		return ref + " ILIKE " + s.param(escapeLike(str)+"%"), nil
+	case "endsWithInsensitive":
+		str, _ := val.(string)
+		return ref + " ILIKE " + s.param("%"+escapeLike(str)), nil
+	case "equalToInsensitive":
+		return "lower(" + ref + ") = lower(" + s.param(val) + "::text)", nil
 	case "contains":
 		if col.PGType == "jsonb" || col.PGType == "json" {
 			return ref + " @> " + s.param(toJSONParam(val)) + "::jsonb", nil

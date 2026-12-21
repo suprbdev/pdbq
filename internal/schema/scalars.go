@@ -104,7 +104,10 @@ func filterOps(gqlType string, pgType string, isArray bool) []filterOp {
 	if gqlType == "String" {
 		base = append(base,
 			filterOp{"like", "String"}, filterOp{"likeInsensitive", "String"},
-			filterOp{"startsWith", "String"}, filterOp{"endsWith", "String"})
+			filterOp{"startsWith", "String"}, filterOp{"endsWith", "String"},
+			filterOp{"includes", "String"}, filterOp{"includesInsensitive", "String"},
+			filterOp{"startsWithInsensitive", "String"}, filterOp{"endsWithInsensitive", "String"},
+			filterOp{"equalToInsensitive", "String"})
 	}
 	return base
 }

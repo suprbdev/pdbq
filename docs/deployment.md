@@ -36,6 +36,26 @@ or times out; `/healthz` only reports that the process is serving.
 | `GET /schema.graphql` | generated SDL (served with `server.introspection`, on by default) |
 | `GET /metrics` | Prometheus metrics (opt-in via `metrics.enabled: true`; path `metrics.path`, or on its own listener with `metrics.addr`); see [metrics.md](metrics.md) |
 
+### Behind a path prefix
+
+pdbq serves the paths above from the root. To reach it under a prefix, strip the
+prefix in the reverse proxy (or with `http.StripPrefix` when
+[embedding](plugins.md#embedding-custom-routes-next-to-graphql)) and tell pdbq
+about it, so that the GraphiQL page posts to the right URL:
+
+```yaml
+server:
+  graphiql: true
+  public_path: /api/v2   # the page posts to /api/v2/graphql
+```
+
+Open the page with a trailing slash (`/api/v2/`). With
+[contracts](contracts.md), a contract's path comes after the prefix:
+`/api/v2/public/graphql`. `server.public_path` changes no route and is not
+needed when GraphiQL is off.
+
+### Logged queries
+
 GET requests carry the query and variables in the URL, so proxy, load
 balancer, and server access logs along the path will record them. If your
 queries or variables are sensitive, use POST only and consider stripping or

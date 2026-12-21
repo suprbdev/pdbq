@@ -1,0 +1,6 @@
+# variables: {"q": "50%_\\"}
+query ($q: String) {
+  pattern: allUsers(filter: {email: {like: "a%", likeInsensitive: "%B_"}}) { nodes { id } }
+  escaped: allUsers(filter: {email: {includes: $q, startsWith: $q, endsWith: $q}}) { nodes { id } }
+  insensitive: allUsers(filter: {email: {includesInsensitive: $q, startsWithInsensitive: $q, endsWithInsensitive: $q, equalToInsensitive: $q}}) { nodes { id } }
+}

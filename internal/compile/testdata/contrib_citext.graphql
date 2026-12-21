@@ -4,7 +4,7 @@
 # case-sensitive text operator when the extension schema is off the
 # search_path.
 {
-  filter: allDocuments(filter: {slug: {equalTo: "Hello", in: ["A", "b"], notIn: ["c"], like: "he%", likeInsensitive: "%LO", startsWith: "he_", endsWith: "%o", greaterThan: "a"}}) {
+  filter: allDocuments(filter: {slug: {equalTo: "Hello", in: ["A", "b"], notIn: ["c"], like: "he%", likeInsensitive: "%LO", startsWith: "he_", endsWith: "%o", includes: "e_l", includesInsensitive: "L%", startsWithInsensitive: "HE_", endsWithInsensitive: "%O", equalToInsensitive: "HELLO", greaterThan: "a"}}) {
     nodes { id slug }
   }
   condition: allDocuments(condition: {slug: "HELLO", attrs: {a: "1"}, span: {start: {value: 1, inclusive: true}}}) {

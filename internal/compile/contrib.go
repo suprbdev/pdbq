@@ -228,6 +228,20 @@ func (s *stmt) citextOp(ci contribtype.Column, ref, op string, val any) (string,
 	case "endsWith":
 		str, _ := val.(string)
 		return pattern("~~", "%"+escapeLike(str))
+	case "includes":
+		str, _ := val.(string)
+		return pattern("~~", "%"+escapeLike(str)+"%")
+	case "includesInsensitive":
+		str, _ := val.(string)
+		return pattern("~~*", "%"+escapeLike(str)+"%")
+	case "startsWithInsensitive":
+		str, _ := val.(string)
+		return pattern("~~*", escapeLike(str)+"%")
+	case "endsWithInsensitive":
+		str, _ := val.(string)
+		return pattern("~~*", "%"+escapeLike(str))
+	case "equalToInsensitive":
+		return pattern("=", val)
 	}
 	return "", false, nil
 }

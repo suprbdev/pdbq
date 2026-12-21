@@ -58,6 +58,7 @@ func configFlags(cmd *cobra.Command) {
 	fs.Duration("database.statement_timeout", 25*time.Second, "per-statement timeout (0 disables); keep it below server.request_timeout")
 	fs.String("server.addr", "", "HTTP listen address")
 	fs.Bool("server.graphiql", false, "serve GraphiQL playground")
+	fs.String("server.public_path", "", "path clients reach the server under when a proxy strips a prefix (used by the GraphiQL page)")
 	fs.Bool("server.introspection", true, "answer __schema/__type introspection queries, serve the SDL at /schema.graphql and add \"Did you mean\" suggestions to validation errors")
 	fs.StringSlice("server.cors_origins", nil, "allowed CORS origins for /graphql ('*' for any)")
 	fs.Bool("server.compression", false, "gzip responses when the client accepts it")

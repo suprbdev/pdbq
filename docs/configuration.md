@@ -50,6 +50,7 @@ same names: `limits.*` (`max_body_bytes`, `max_depth`, `max_cost`,
 | `database.statement_timeout` | `25s` | per-statement timeout on every request (`0` disables); kept below `server.request_timeout` so a slow statement fails with SQLSTATE `57014` (code `pg:57014`) before the request is cut off |
 | `server.addr` | `:8080` | |
 | `server.graphiql` | `false` | GraphiQL playground at `/` (enable for dev) |
+| `server.public_path` | — | path clients reach the server under when a proxy or an embedding program strips a prefix, e.g. `/api/v2`; the GraphiQL page posts to `<public_path>/graphql`. The server's own routes do not change ([deployment.md](deployment.md#behind-a-path-prefix)). Starts with `/`, no trailing `/` |
 | `server.introspection` | `true` | answer `__schema`/`__type` queries, serve the SDL at `/schema.graphql` (with the authentication `/graphql` requires: without credentials only when `roles.anonymous` is set, else `401`) and add "Did you mean …" suggestions to validation errors; `false` hides the schema shape so guessed names don't reveal real ones (`__typename` keeps working). On by default like pdbr's `openapi.enabled`; turn it off in production |
 | `server.readyz_timeout` | `2s` | deadline of the pool ping behind `GET /readyz`; must be `> 0` |
 | `server.request_timeout` | `30s` | overall HTTP request timeout; an expired request is answered `504` with code `timeout` ([errors.md](errors.md)); must be `>= 1s` (there is no way to disable it) |

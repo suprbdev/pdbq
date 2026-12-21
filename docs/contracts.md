@@ -60,7 +60,7 @@ unfiltered schema is not reachable over HTTP unless a contract with
 |---|---|
 | `P/graphql` | always: POST, GET and, with `subscriptions.enabled`, the WebSocket upgrade |
 | `P/schema.graphql` | `server.introspection` |
-| `P/` | `server.graphiql` (the page posts to `P/graphql`) |
+| `P/` | `server.graphiql` (the page posts to `P/graphql`, after [`server.public_path`](deployment.md#behind-a-path-prefix)) |
 
 `/healthz`, `/readyz` and the metrics endpoint stay at the root. Any other
 path is a 404. Every `server.*`, `limits.*` and `persisted_queries.*`

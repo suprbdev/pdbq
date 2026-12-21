@@ -82,8 +82,8 @@ schema-qualifies every extension type, function and operator it emits
 depends on the search_path. This matters most for `citext`: an unqualified
 `email = $1` silently resolves to the case-sensitive `text` operator when
 citext's schema is off the path, so pdbq compiles `citext` comparisons as
-`email OPERATOR("ext".=) $1::"ext".citext` and `like`/`likeInsensitive`/
-`startsWith`/`endsWith` as `OPERATOR("ext".~~)`/`~~*`. Conditions, unique
+`email OPERATOR("ext".=) $1::"ext".citext` and the pattern operators
+(`like`, `includes`, `startsWith`, …) as `OPERATOR("ext".~~)`/`~~*`. Conditions, unique
 lookups (`accountByEmail`), `updateAccountByEmail` keys, `node(nodeId:)`
 lookups, keyset cursors, foreign key joins and nested `connectBy<Key>`/`updateBy<Key>`/`deleteBy<Key>`
 keys do the same;

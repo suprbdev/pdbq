@@ -39,6 +39,22 @@ func TestValidateAcceptsStrictErrors(t *testing.T) {
 	}
 }
 
+func TestValidatePublicPath(t *testing.T) {
+	for path, ok := range map[string]bool{
+		"": true, "/api": true, "/api/v2": true, "/a-b/c_d.e~f": true,
+		"/": false, "api": false, "/api/": false, "//host": false, "/a//b": false,
+		"/a'b": false, "/a b": false, "/a</script>": false, "/a?b": false, "/a\n": false,
+		"https://api.example.com/v2": false,
+	} {
+		cfg := DefaultConfig()
+		cfg.Auth.JWT.Secret = "s"
+		cfg.Server.PublicPath = path
+		if err := cfg.Validate(); (err == nil) != ok {
+			t.Errorf("server.public_path %q: err = %v, want valid = %v", path, err, ok)
+		}
+	}
+}
+
 func TestValidateRejects(t *testing.T) {
 	bad := func(mutate func(*Config)) error {
 		cfg := DefaultConfig()
@@ -55,6 +71,7 @@ func TestValidateRejects(t *testing.T) {
 		"no schemas":      func(c *Config) { c.Schema.Schemas = nil },
 		"log level":       func(c *Config) { c.Log.Level = "loud" },
 		"max page size":   func(c *Config) { c.Limits.MaxPageSize = 0 },
+		"public path":     func(c *Config) { c.Server.PublicPath = "/api/" },
 		"readyz":          func(c *Config) { c.Server.ReadyzTimeout = 0 },
 		"doc cache":       func(c *Config) { c.Server.DocumentCache.Size = -1 },
 		"query tokens":    func(c *Config) { c.Limits.MaxQueryTokens = 0 },
