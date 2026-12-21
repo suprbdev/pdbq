@@ -168,7 +168,9 @@ A `SETOF` result list (rows, composites or scalars) holds at most
 `limits.max_page_size` items, like a set-returning query function, and the
 cost estimate charges it that many rows. The function still runs to
 completion and writes everything it writes; only the returned list is cut
-off, so a function that must return more rows pages inside the function.
+off, so a function that must return more rows pages inside the function. A
+cut list is named in the response's
+[`extensions.truncated`](functions.md#truncated-lists).
 
 Functions returning an anonymous `record` without `OUT` parameters (or
 `SETOF record`) are not exposed, as in PostGraphile: the shape of the row is

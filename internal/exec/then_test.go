@@ -74,12 +74,12 @@ func TestQueryStatementRunsThen(t *testing.T) {
 			e := newBatchExecutor(t, Options{}, &fakeBatch{})
 			q := &fakeQuerier{rows: tc.rows}
 			op := &Operation{Type: ast.Mutation, Document: &ast.QueryDocument{}}
-			raw, err := e.queryStatement(context.Background(), q, op, &ast.Field{Name: "f", Alias: "f"}, stmt)
+			val, err := e.queryStatement(context.Background(), q, op, &ast.Field{Name: "f", Alias: "f"}, stmt)
 			if !errors.Is(err, tc.err) {
 				t.Fatalf("err = %v, want %v", err, tc.err)
 			}
-			if tc.err == nil && string(raw) != tc.want {
-				t.Errorf("raw = %s, want %s", raw, tc.want)
+			if tc.err == nil && string(val.raw) != tc.want {
+				t.Errorf("raw = %s, want %s", val.raw, tc.want)
 			}
 			if !reflect.DeepEqual(q.calls, tc.calls) {
 				t.Errorf("calls = %+v, want %+v", q.calls, tc.calls)

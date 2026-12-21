@@ -123,6 +123,7 @@ func (r *Result) Keys() []string {
 func (r *Result) reset() {
 	r.Data = map[string]json.RawMessage{}
 	r.Errors = nil
+	r.Extensions = nil
 	r.keys = r.keys[:0]
 }
 
@@ -531,13 +532,13 @@ func (e *Executor) executeOperation(ctx context.Context, op *Operation, res *Res
 		return
 	}
 	for _, f := range rootFields {
-		raw, err := e.executeField(ctx, e.Pool, op, f)
+		v, err := e.executeField(ctx, e.Pool, op, f)
 		if err != nil {
 			res.Errors = append(res.Errors, e.gqlError(err, f))
 			res.Set(f.Alias, json.RawMessage("null"))
 			continue
 		}
-		res.Set(f.Alias, raw)
+		res.setField(f.Alias, v)
 	}
 }
 
@@ -558,7 +559,7 @@ type txField struct {
 	// stmt is the compiled statement, or nil for a field resolved in memory
 	// (introspection) or one that failed to compile.
 	stmt *compile.Statement
-	raw  json.RawMessage
+	val  fieldValue
 	err  error
 	// scanned reports whether the current attempt read the statement's
 	// result.
@@ -586,7 +587,7 @@ func (e *Executor) executeTx(ctx context.Context, op *Operation, rootFields []*a
 	for _, f := range rootFields {
 		tf := txField{field: f}
 		if isIntrospectionField(f.Name) {
-			tf.raw, tf.err = e.resolveIntrospection(op, f)
+			tf.val.raw, tf.err = e.resolveIntrospection(op, f)
 		} else if tf.stmt, tf.err = e.compileField(ctx, op, f); tf.stmt != nil {
 			stmts++
 			if tf.stmt.Then != nil {
@@ -662,7 +663,7 @@ func (e *Executor) batchTx(ctx context.Context, op *Operation, fields []txField,
 			scannedAny, tf.scanned = true, true
 			var raw []byte
 			err := row.Scan(&raw)
-			tf.raw, tf.err = e.fieldResult(op, tf.field, tf.stmt, raw, err)
+			tf.val, tf.err = e.fieldResult(op, tf.field, tf.stmt, raw, err)
 			if tf.err != nil && (mutation || err != nil) {
 				scanErr = tf.err
 				return tf.err
@@ -688,7 +689,7 @@ func (e *Executor) batchTx(ctx context.Context, op *Operation, fields []txField,
 		scanErr, scannedAny = nil, false
 		for i := range fields {
 			if fields[i].stmt != nil {
-				fields[i].raw, fields[i].err, fields[i].scanned = nil, nil, false
+				fields[i].val, fields[i].err, fields[i].scanned = fieldValue{}, nil, false
 			}
 		}
 		err = queryTx(ctx, e.Pool, opts, id, stmts...)
@@ -702,7 +703,7 @@ func (e *Executor) batchTx(ctx context.Context, op *Operation, fields []txField,
 	if !mutation && rerunInSavepoints(ctx, scanErr, fields) {
 		for i := range fields {
 			if fields[i].stmt != nil {
-				fields[i].raw, fields[i].err = nil, nil
+				fields[i].val, fields[i].err = fieldValue{}, nil
 			}
 		}
 		e.partialTx(ctx, op, fields, res)
@@ -722,7 +723,7 @@ func (e *Executor) batchTx(ctx context.Context, op *Operation, fields []txField,
 				}
 				continue
 			}
-			res.Set(tf.field.Alias, tf.raw)
+			res.setField(tf.field.Alias, tf.val)
 		}
 	}
 	if err != nil && scanErr == nil {
@@ -762,9 +763,9 @@ func (e *Executor) interactiveTx(ctx context.Context, op *Operation, fields []tx
 		res.reset()
 		lastFnErr = nil
 		for _, tf := range fields {
-			raw, err := tf.raw, tf.err
+			val, err := tf.val, tf.err
 			if tf.stmt != nil {
-				raw, err = e.queryStatement(ctx, q, op, tf.field, tf.stmt)
+				val, err = e.queryStatement(ctx, q, op, tf.field, tf.stmt)
 			}
 			if err != nil {
 				res.Errors = append(res.Errors, e.gqlError(err, tf.field))
@@ -772,7 +773,7 @@ func (e *Executor) interactiveTx(ctx context.Context, op *Operation, fields []tx
 				lastFnErr = err
 				break
 			}
-			res.Set(tf.field.Alias, raw)
+			res.setField(tf.field.Alias, val)
 		}
 		return lastFnErr
 	})
@@ -807,10 +808,10 @@ func (e *Executor) partialTx(ctx context.Context, op *Operation, fields []txFiel
 	err := runTx(ctx, e.Pool, opts, id, func(q pgexec.Querier) error {
 		res.reset()
 		for _, tf := range fields {
-			raw, err := tf.raw, tf.err
+			val, err := tf.val, tf.err
 			if err == nil && tf.stmt != nil {
 				err = pgexec.Savepoint(ctx, q, func() (err error) {
-					raw, err = e.queryStatement(ctx, q, op, tf.field, tf.stmt)
+					val, err = e.queryStatement(ctx, q, op, tf.field, tf.stmt)
 					return err
 				})
 				var rolledBack *pgexec.RolledBackError
@@ -826,7 +827,7 @@ func (e *Executor) partialTx(ctx context.Context, op *Operation, fields []txFiel
 				res.Set(tf.field.Alias, json.RawMessage("null"))
 				continue
 			}
-			res.Set(tf.field.Alias, raw)
+			res.setField(tf.field.Alias, val)
 		}
 		return nil
 	})
@@ -859,23 +860,24 @@ func (e *Executor) compileField(ctx context.Context, op *Operation, f *ast.Field
 	})
 }
 
-func (e *Executor) executeField(ctx context.Context, q pgexec.Querier, op *Operation, f *ast.Field) (json.RawMessage, error) {
+func (e *Executor) executeField(ctx context.Context, q pgexec.Querier, op *Operation, f *ast.Field) (fieldValue, error) {
 	if isIntrospectionField(f.Name) {
-		return e.resolveIntrospection(op, f)
+		raw, err := e.resolveIntrospection(op, f)
+		return fieldValue{raw: raw}, err
 	}
 	stmt, err := e.compileField(ctx, op, f)
 	if err != nil {
-		return nil, err
+		return fieldValue{}, err
 	}
 	if stmt.Then != nil {
-		var raw json.RawMessage
+		var val fieldValue
 		opts, id := e.txOptions(op)
 		err := pgexec.RunTx(ctx, e.Pool, opts, id, func(tx pgexec.Querier) error {
 			var err error
-			raw, err = e.queryStatement(ctx, tx, op, f, stmt)
+			val, err = e.queryStatement(ctx, tx, op, f, stmt)
 			return err
 		})
-		return raw, err
+		return val, err
 	}
 	var raw []byte
 	start := time.Now()
@@ -886,7 +888,7 @@ func (e *Executor) executeField(ctx context.Context, q pgexec.Querier, op *Opera
 
 // queryStatement runs stmt on q, then its Then statement with the data stmt
 // returned as $1, and returns the field value of the last one.
-func (e *Executor) queryStatement(ctx context.Context, q pgexec.Querier, op *Operation, f *ast.Field, stmt *compile.Statement) (json.RawMessage, error) {
+func (e *Executor) queryStatement(ctx context.Context, q pgexec.Querier, op *Operation, f *ast.Field, stmt *compile.Statement) (fieldValue, error) {
 	var raw []byte
 	err := q.QueryRow(ctx, stmt.SQL, stmt.Args...).Scan(&raw)
 	for err == nil && stmt.Then != nil {
@@ -901,19 +903,24 @@ func (e *Executor) queryStatement(ctx context.Context, q pgexec.Querier, op *Ope
 }
 
 // fieldResult turns the outcome of scanning stmt's single data column (raw
-// and the Scan error) into the field's response value.
-func (e *Executor) fieldResult(op *Operation, f *ast.Field, stmt *compile.Statement, raw []byte, err error) (json.RawMessage, error) {
+// and the Scan error) into the field's response value, without the marks
+// of the lists cut at stmt.CutAt.
+func (e *Executor) fieldResult(op *Operation, f *ast.Field, stmt *compile.Statement, raw []byte, err error) (fieldValue, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		if stmt.Mutation {
-			return nil, &gqlerror.Error{Message: "no row matched " + strconv.Quote(f.Alias), Path: ast.Path{ast.PathName(f.Alias)}, Extensions: map[string]any{"code": string(errcode.NotFound)}}
+			return fieldValue{}, &gqlerror.Error{Message: "no row matched " + strconv.Quote(f.Alias), Path: ast.Path{ast.PathName(f.Alias)}, Extensions: map[string]any{"code": string(errcode.NotFound)}}
 		}
-		return json.RawMessage("null"), nil
+		return fieldValue{raw: json.RawMessage("null")}, nil
 	}
 	if err != nil {
-		return nil, err
+		return fieldValue{}, err
 	}
 	if raw == nil {
-		return json.RawMessage("null"), nil
+		return fieldValue{raw: json.RawMessage("null")}, nil
+	}
+	var truncated []Truncation
+	if stmt.CutAt > 0 {
+		raw, truncated = removeCutMarks(raw, f.Alias, stmt.CutAt)
 	}
 	if e.Opts.Mint.Enabled() {
 		root := "Query"
@@ -922,11 +929,12 @@ func (e *Executor) fieldResult(op *Operation, f *ast.Field, stmt *compile.Statem
 		}
 		if m, ok := e.Built.Meta[root]; ok {
 			if meta := m[f.Name]; meta != nil && meta.Kind == schema.KindFunction && e.Opts.Mint.MintsFunction(meta.Function) {
-				return e.mintField(raw, op, f, meta)
+				minted, err := e.mintField(raw, op, f, meta)
+				return fieldValue{raw: minted, truncated: truncated}, err
 			}
 		}
 	}
-	return raw, nil
+	return fieldValue{raw: raw, truncated: truncated}, nil
 }
 
 // checkLimits enforces max depth and a simple cost heuristic (each field
@@ -935,8 +943,9 @@ func (e *Executor) fieldResult(op *Operation, f *ast.Field, stmt *compile.Statem
 // that is what the compiled LIMIT fetches: a list its whole subtree, a
 // connection its nodes and edges, while totalCount, pageInfo and the
 // aggregates count once; the direct list children (nodes/edges) are not
-// multiplied again; a list returned by a set-returning function multiplies
-// by the page-size cap, the rows its compiled LIMIT fetches; other list
+// multiplied again; the rows of a set-returning function, a list or a
+// connection, multiply by the field's first argument when it pages them,
+// else by the page-size cap; other list
 // fields without page arguments outside a paginated container multiply by
 // 10; a field with a ScanCost adds it, and
 // multiplies its subtree by the page-size cap when list-typed, e.g.
@@ -1103,9 +1112,15 @@ func (m *measurer) fragment(name string, depth int, paginated bool) measured {
 
 func (m *measurer) field(v *ast.Field, depth int, paginated bool) measured {
 	mult, childPaginated := 1, false
-	if setReturningList(v, m.meta) {
+	if fm := setReturning(v, m.meta); fm != nil {
 		mult = m.pageCap
-	} else if n, ok := pageArg(v, m.vars); ok {
+		if fm.Paged {
+			if n, ok := pageArg(v, m.vars, "first"); ok {
+				mult = min(max(n, 1), m.pageCap)
+			}
+		}
+		childPaginated = fm.Connection
+	} else if n, ok := pageArg(v, m.vars, "first", "last"); ok {
 		// first/last drive how many rows this subtree repeats for;
 		// clamp to the page-size cap the compiler enforces anyway.
 		mult = min(max(n, 1), m.pageCap)
@@ -1198,18 +1213,24 @@ func (m *measurer) connection(sel ast.SelectionSet, depth int) (rows, once measu
 	return rows, once
 }
 
-// setReturningList reports whether f is a list returned by a set-returning
-// function (a root function, a computed column or the result of a custom
-// mutation), which the compiler cuts at the page-size cap.
-func setReturningList(f *ast.Field, meta schema.Meta) bool {
-	if meta == nil || f.ObjectDefinition == nil || f.Definition == nil || f.Definition.Type.NamedType != "" {
-		return false
+// setReturning returns the metadata of f when it holds the rows of a
+// set-returning function (a root function, a computed column or the result
+// of a custom mutation), which the compiler cuts at the page-size cap, and
+// nil otherwise.
+func setReturning(f *ast.Field, meta schema.Meta) *schema.FieldMeta {
+	if meta == nil || f.ObjectDefinition == nil || f.Definition == nil {
+		return nil
 	}
 	fm := meta[f.ObjectDefinition.Name][f.Name]
-	if fm == nil || fm.Function == nil || !fm.Function.ReturnsSet {
-		return false
+	if fm == nil || fm.Function == nil || !fm.Function.ReturnsSet ||
+		(!fm.Connection && f.Definition.Type.NamedType != "") {
+		return nil
 	}
-	return fm.Kind == schema.KindFunction || fm.Kind == schema.KindComputed || fm.Kind == schema.KindPayloadResult
+	switch fm.Kind {
+	case schema.KindFunction, schema.KindComputed, schema.KindPayloadResult:
+		return fm
+	}
+	return nil
 }
 
 // fieldCostMultiplier returns the @costMultiplier override bound to a field,
@@ -1396,10 +1417,10 @@ func hasPageArgs(f *ast.Field) bool {
 		f.Definition.Arguments.ForName("last") != nil
 }
 
-// pageArg extracts a field's first/last argument as an int, resolving
-// variables against the coerced variable values.
-func pageArg(f *ast.Field, vars map[string]any) (int, bool) {
-	for _, name := range []string{"first", "last"} {
+// pageArg extracts the first of a field's arguments names given as an int,
+// resolving variables against the coerced variable values.
+func pageArg(f *ast.Field, vars map[string]any, names ...string) (int, bool) {
+	for _, name := range names {
 		arg := f.Arguments.ForName(name)
 		if arg == nil || arg.Value == nil {
 			continue

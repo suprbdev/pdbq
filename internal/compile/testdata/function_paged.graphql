@@ -1,0 +1,6 @@
+{
+  first: searchPosts(term: "graphql", first: 6) { id }
+  offset: searchPosts(term: "graphql", offset: 5) { id }
+  moodMoods(first: 1, offset: 1)
+  userById(id: 1) { tagWords(first: 2) }
+}

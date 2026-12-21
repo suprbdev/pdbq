@@ -7,7 +7,12 @@ SELECT CASE WHEN __fn.v IS NULL THEN NULL ELSE (SELECT coalesce(json_agg(CASE (_
 -- args: null
 
 -- field: moodMoods
-SELECT coalesce(json_agg(to_json(CASE __v WHEN 'happy' THEN 'HAPPY' WHEN 'ok' THEN 'OK' WHEN 'sad' THEN 'SAD' END)), '[]'::json) AS data FROM (SELECT __v FROM "public"."mood_moods"() AS __v LIMIT 100) AS __v(__v)
+SELECT coalesce(json_agg(CASE WHEN __v.n > 100 THEN '{  "pdbqCut":true  }'::json ELSE to_json(to_json(CASE __v.v WHEN 'happy' THEN 'HAPPY' WHEN 'ok' THEN 'OK' WHEN 'sad' THEN 'SAD' END)) END), '[]'::json) AS data
+FROM (
+  SELECT v, row_number() OVER () AS n
+  FROM "public"."mood_moods"() AS __v(v)
+  LIMIT 101
+) AS __v
 -- args: null
 
 -- field: describeMood

@@ -356,6 +356,7 @@ func (a *App) BuildSchema(ctx context.Context, cat *introspect.Catalog) (*schema
 		FilterIndexedOnly:   a.Config.Filters.IndexedOnly,
 		AllowColumns:        a.Config.Filters.AllowColumns,
 		Functions:           a.Config.Schema.Functions,
+		FunctionConnections: a.Config.Schema.FunctionConnections,
 		ExposePartitions:    a.Config.Schema.ExposePartitions,
 		DomainScalars:       a.Config.Schema.Domains,
 		JWTType:             a.Config.Auth.MintType,

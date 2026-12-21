@@ -53,10 +53,10 @@ FROM (SELECT "public"."retry_probe"() AS v) AS __fn
 
 -- field: publishPosts
 SELECT coalesce(json_agg(__t_1::text), '[]'::json) AS data
-FROM (SELECT * FROM "public"."publish_posts"("post_ids" => $1::"pg_catalog"."_int4") LIMIT 100) AS __t_1
+FROM (SELECT * FROM "public"."publish_posts"("post_ids" => $1::"pg_catalog"."_int4") LIMIT 101) AS __t_1
 -- args: [[1,2]]
 -- then:
-SELECT json_build_object('posts', (SELECT coalesce(json_agg(__s_5.data ORDER BY __s_5.n), '[]'::json) FROM (
+SELECT json_build_object('posts', (SELECT coalesce(json_agg(CASE WHEN __s_5.n > 100 THEN '{  "pdbqCut":true  }'::json ELSE __s_5.data END ORDER BY __s_5.n), '[]'::json) FROM (
   SELECT json_build_object('id', __t_1."id", 'userByAuthorId', __l_3.data) AS data, __r_4.n
   FROM json_array_elements_text($1::json) WITH ORDINALITY AS __r_4(v, n)
   CROSS JOIN LATERAL (SELECT (__r_4.v::"public"."posts").*) AS __t_1

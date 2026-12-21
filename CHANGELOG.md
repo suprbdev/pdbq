@@ -12,6 +12,20 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `first` and `offset` arguments on the lists of set-returning functions
+  (root functions and computed columns). A function with a parameter of
+  either name keeps its arguments as they were.
+- `extensions.truncated` in the response names each list of a set-returning
+  function, including custom mutation results, that was cut at
+  `limits.max_page_size`: `[{"path": ["samplePoints"], "limit": 100}]`.
+- `schema.function_connections` (off by default) declares functions returning
+  `SETOF` an exposed table as connections with `first`, `offset`, `after`,
+  `filter`, `totalCount` and `pageInfo`, keeping the function's row order.
+  `@connection` / `@connection off` on a function overrides it. See
+  [docs/functions.md](docs/functions.md).
+
 ## [1.0.2] - 2026-12-21
 
 ### Fixed

@@ -32,6 +32,10 @@ type Statement struct {
 	// Streamed lists the ids of the StreamWindow fields whose window the
 	// statement applied.
 	Streamed []int
+	// CutAt, when positive, is the page size the statement cut the lists
+	// of set-returning functions at. A list that had more rows ends with
+	// one extra item, CutMark, which is not part of the response.
+	CutAt int
 	// Then, when set, is a second statement to run after this one in the
 	// same transaction; its data is the field's value, and this
 	// statement's data is only its input. Then.SQL reads that data value
@@ -111,6 +115,7 @@ func (c *Compiler) Compile(ctx context.Context, req *Request) (*Statement, error
 		Args:     s.args,
 		Then:     s.then,
 		Streamed: s.streamed,
+		CutAt:    s.cutAt(),
 		Mutation: meta.Kind == schema.KindCreate || meta.Kind == schema.KindUpdate ||
 			meta.Kind == schema.KindDelete || meta.Kind == schema.KindUpsert ||
 			meta.Kind == schema.KindCreateMany || meta.Kind == schema.KindUpdateMany ||
@@ -183,6 +188,8 @@ type stmt struct {
 	then *Statement
 	// streamed lists the StreamWindow ids applied so far.
 	streamed []int
+	// cuts is set once a list was compiled with a CutMark (setPage).
+	cuts bool
 	// rankScope is set while compiling the conjunctive top level of a list
 	// field's filter (the root object and nested and lists), the only
 	// place a full-text match can rank rows: matches under or, not or a
@@ -196,6 +203,14 @@ func (s *stmt) fail(err error) {
 	if s.deferred == nil {
 		s.deferred = err
 	}
+}
+
+// cutAt is the statement's CutAt.
+func (s *stmt) cutAt() int {
+	if !s.cuts {
+		return 0
+	}
+	return s.maxPageSize
 }
 
 // err returns the first deferred rendering error, if any.

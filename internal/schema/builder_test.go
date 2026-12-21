@@ -263,7 +263,7 @@ func TestFunctionMutationShape(t *testing.T) {
 		t.Errorf("CreateManyPostsPayload should carry query only:\n%s", pay)
 	}
 	// Stable functions keep flat args on Query.
-	if !strings.Contains(built.SDL, "searchPosts(term: String): [Post!]!") {
+	if !strings.Contains(built.SDL, "searchPosts(term: String, first: Int, offset: Int): [Post!]!") {
 		t.Error("stable function should keep flat args")
 	}
 	if m := built.Meta["Mutation"]["addNumbers"]; m == nil || m.Kind != schema.KindFunction {
@@ -389,7 +389,7 @@ func TestPartitionsHiddenByDefault(t *testing.T) {
 		}
 	}
 	sdl = build(true)
-	for _, want := range []string{"allMeasurements2026s(", "latest2026: [Measurements2026!]!"} {
+	for _, want := range []string{"allMeasurements2026s(", "latest2026(first: Int, offset: Int): [Measurements2026!]!"} {
 		if !strings.Contains(sdl, want) {
 			t.Errorf("expose_partitions: SDL missing %q", want)
 		}

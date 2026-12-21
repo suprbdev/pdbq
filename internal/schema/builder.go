@@ -58,6 +58,11 @@ type Options struct {
 	AllowColumns map[string][]string
 	// Functions exposes PostgreSQL functions as custom queries/mutations.
 	Functions bool
+	// FunctionConnections declares the root functions and computed columns
+	// returning SETOF a table as connections (schema.function_connections)
+	// instead of lists. A connection smart comment on the function
+	// overrides it.
+	FunctionConnections bool
 	// ExposePartitions keeps partitions (introspect.Table.IsPartition) in the
 	// schema. By default they are left out: their rows are reachable through
 	// the partitioned parent.
@@ -1547,14 +1552,80 @@ func (b *Builder) addFunctions() {
 			})
 			continue
 		}
-		b.addRootField(b.Query, &Field{
+		field := &Field{
 			Name:        fieldName,
 			Type:        retType,
 			Description: f.Comment,
 			Args:        b.functionArgs(f.Args),
 			Meta:        &FieldMeta{Kind: KindFunction, Function: f},
-		})
+		}
+		if f.ReturnsSet {
+			b.addPaging(field, retBase)
+		}
+		b.addRootField(b.Query, field)
 	}
+}
+
+// addPaging completes field, the root field or computed column of a
+// set-returning function whose arguments are the function's parameters: a
+// list of retBase with first and offset arguments, or a connection over the
+// returned table's rows with first, offset, after and filter (see
+// wantsConnection). When a parameter has the name of one of these
+// arguments, the parameter keeps it: a connection becomes a list, and a
+// list goes without paging arguments.
+func (b *Builder) addPaging(field *Field, retBase string) {
+	f := field.Meta.Function
+	add := func(paging []Arg) (taken string) {
+		for _, p := range paging {
+			if slices.ContainsFunc(field.Args, func(a Arg) bool { return a.Name == p.Name }) {
+				return p.Name
+			}
+		}
+		field.Args = append(field.Args, paging...)
+		field.Meta.Paged = true
+		return ""
+	}
+	paging := []Arg{{Name: "first", Type: "Int"}, {Name: "offset", Type: "Int"}}
+	if t := b.Catalog.Table(f.ReturnTypeSchema, f.ReturnType); b.wantsConnection(f, t) {
+		args := append(slices.Clone(paging), Arg{Name: "after", Type: "Cursor"})
+		filterName := b.Inflect(inflect.KindFilterTypeName, inflect.Input{Schema: t.Schema, Table: t.Name})
+		if _, ok := b.Inputs[filterName]; ok {
+			args = append(args, Arg{Name: "filter", Type: filterName})
+		}
+		taken := add(args)
+		if taken == "" {
+			field.Type = b.ensureConnection(t) + "!"
+			field.Meta.Connection = true
+			return
+		}
+		b.log.Warn("function exposed as a list, not a connection: a parameter has the name of a connection argument",
+			"function", f.Schema+"."+f.Name, "arg", taken)
+	}
+	field.Type = "[" + retBase + "!]!"
+	if taken := add(paging); taken != "" {
+		b.log.Debug("function list has no first and offset arguments: a parameter has the name of one",
+			"function", f.Schema+"."+f.Name, "arg", taken)
+	}
+}
+
+// wantsConnection reports whether the set-returning function f, returning
+// rows of t (nil when it returns something else), is declared as a
+// connection: its connection smart comment decides ("off" keeps the list),
+// else Options.FunctionConnections. Like costMultiplier, the tag is read
+// straight from the catalog.
+func (b *Builder) wantsConnection(f *introspect.Function, t *introspect.Table) bool {
+	tags, _ := smarttags.Parse(f.Comment)
+	exposed := t != nil && b.TypeForTable[tableKey(t.Schema, t.Name)] != ""
+	if !tags.Has("connection") {
+		return exposed && b.Options.FunctionConnections
+	}
+	if strings.EqualFold(strings.TrimSpace(tags.First("connection")), "off") {
+		return false
+	}
+	if !exposed {
+		b.log.Warn("@connection ignored: the function does not return rows of a table", "function", f.Schema+"."+f.Name)
+	}
+	return exposed
 }
 
 // functionResultField names the result field of volatile function f's
@@ -1835,8 +1906,6 @@ func (b *Builder) addComputedField(t *introspect.Table, f *introspect.Function) 
 	}
 	var fieldType string
 	switch {
-	case f.ReturnsSet:
-		fieldType = "[" + base + "!]!"
 	case strings.HasPrefix(f.ReturnType, "_"):
 		fieldType = "[" + base + "!]"
 	default:
@@ -1848,6 +1917,9 @@ func (b *Builder) addComputedField(t *introspect.Table, f *introspect.Function) 
 		Description: f.Comment,
 		Args:        b.functionArgs(f.Args[1:]),
 		Meta:        &FieldMeta{Kind: KindComputed, Table: t, Function: f},
+	}
+	if f.ReturnsSet {
+		b.addPaging(field, base)
 	}
 	if rel := obj.Field(field.Name); rel != nil && rel.Meta != nil && rel.Meta.FK != nil {
 		tag := "fieldName"

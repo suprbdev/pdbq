@@ -147,7 +147,9 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] Scalar returns (via `to_jsonb`)
 - [x] `SETOF <table>` returns → list of the table's object type with full selection support
 - [x] `SETOF <scalar>` returns → scalar lists
-- [x] Set-returning function lists (root and computed) cut at `limits.max_page_size` items and costed as that many rows
+- [x] `first` / `offset` on set-returning function lists (root and computed), cut at `limits.max_page_size` items without `first` and costed as the rows they fetch — see [Set-returning functions](functions.md)
+- [x] `extensions.truncated` names every set-returning list (query, computed column, mutation result) cut at `limits.max_page_size`
+- [x] Opt-in connections for functions returning `SETOF <table>` (`schema.function_connections`, `@connection` / `@connection off`): `first`, `offset`, `after`, the table's `filter`, `totalCount`, `pageInfo` and aggregates in the function's order
 - [x] Single-row table returns with selection support
 - [x] Composite returns → the composite's object type (except `auth.mint_type`, minted into a token string)
 - [x] Rows nested in other values (`<table>[]` results and columns, composite attributes, `RETURNS TABLE` columns and columns of a row type) → `<Type>Row`, the columns the table's type exposes (no `@omit read` or contract-hidden column, no raster), built with `json_build_object`; values of an omitted or contract-hidden table's row type have no field

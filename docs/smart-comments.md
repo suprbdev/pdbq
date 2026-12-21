@@ -131,6 +131,7 @@ those on a real constraint.
 | `@name <new_name>` | Rename the generated field. |
 | `@resultFieldName <name>` on a volatile function | Name the result field of its mutation payload (default: PostGraphile's, e.g. `post`, `integer`, `posts`). |
 | `@deprecated [reason]` | Deprecate the generated field(s). |
+| `@connection` / `@connection off` | Declare a function returning `SETOF` a table as a connection (keep it a list), whatever `schema.function_connections` says. No effect on volatile functions. See [Set-returning functions](functions.md#connections). |
 | `@omit filter` / `@omit order` on a computed column | Keep the computed field, drop its `advanced_filters` filter field / orderBy values. |
 | `@filterable` / `@sortable` | Opt the computed column into filtering (`@filterable`) or ordering (`@sortable`) when `advanced_filters` runs in opt-in mode. |
 | `@anyelement <type>` | Resolve a polymorphic function's `anyelement` family to `<type>` (`integer`, `text[]`, `public.mood`, …): `anyelement`/`anynonarray`/`anyenum` become `<type>`, `anyarray` `<type>[]`, `anyrange`/`anymultirange` the range (multirange) over `<type>`. Untagged polymorphic functions are skipped. See [Function arguments](mutations.md#function-arguments). |

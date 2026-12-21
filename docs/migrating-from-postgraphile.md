@@ -92,6 +92,10 @@ Differences:
   at most `limits.max_page_size` rows (100 by default), and `first` or `last`
   above it is an error. PostGraphile returns every row unless you set a limit.
   Raise `limits.max_page_size` or paginate clients.
+- **`SETOF <table>` functions are lists by default**, with `first` and
+  `offset`. Set `schema.function_connections: true` (or tag a function
+  `@connection`) for PostGraphile's connections; they take `filter` but no
+  `last`, `before` or `orderBy`. See [Set-returning functions](functions.md).
 - **Cursors and `nodeId` are pdbq's own** (`base64(["Type", pk...])`, keyset
   backed). A `nodeId` or cursor a client stored from PostGraphile does not
   decode; clients must refetch.
