@@ -13,7 +13,9 @@
 //     userByOrgIdAndUserId).
 //   - backward: the plural child table name (posts) when the child table
 //     has exactly one foreign key to the parent table, otherwise the
-//     verbose name (postsByAuthorId).
+//     verbose name (postsByAuthorId). A relation to at most one row
+//     (schema.single_relations) takes the singular name (userProfile,
+//     userProfileByUserId) by the same rule.
 //
 // Names never depend on other fields: a name that is already taken on its
 // type is a schema build error, fixed with a smart comment.
@@ -81,6 +83,10 @@ func (p *Plugin) Inflect(kind inflect.Kind, in inflect.Input, next inflect.Next)
 	case inflect.KindRelationBackward:
 		if p.onlyKeyToParent(in) {
 			return coreinflect.LowerCamel(coreinflect.Pluralize(coreinflect.Singularize(in.Table)))
+		}
+	case inflect.KindRelationBackwardOne:
+		if p.onlyKeyToParent(in) {
+			return coreinflect.LowerCamel(coreinflect.Singularize(in.Table))
 		}
 	}
 	return next(kind, in)

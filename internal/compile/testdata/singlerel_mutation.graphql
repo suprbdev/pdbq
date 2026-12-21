@@ -1,0 +1,5 @@
+mutation {
+  createUser(input: {user: {email: "a@example.com", profileByUserId: {create: {bio: "hi"}}}}) {
+    user { email profileByUserId { bio } }
+  }
+}

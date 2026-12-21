@@ -107,7 +107,7 @@ func (p *Plugin) Inflect(kind inflect.Kind, in inflect.Input, next inflect.Next)
 			return name
 		}
 		in.Table = p.Index().RenamedTable(in.Schema, in.Table)
-	case inflect.KindRelationBackward:
+	case inflect.KindRelationBackward, inflect.KindRelationBackwardOne:
 		if name := p.Index().Constraint(in.Schema, in.Constraint).First("foreignFieldName"); name != "" {
 			return name
 		}

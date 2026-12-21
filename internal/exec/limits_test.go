@@ -225,6 +225,52 @@ func TestCostMultiplierLowersRecursiveEstimate(t *testing.T) {
 	}
 }
 
+// TestCostSingleRelation checks that a backward relation over a unique
+// foreign key costs like a to-one relation with schema.single_relations: its
+// selection counts once instead of once per row of a page, and so do the
+// aggregates compared under its filter.
+func TestCostSingleRelation(t *testing.T) {
+	estimate := func(single bool, query string) int {
+		t.Helper()
+		cat := testutil.FixtureCatalog()
+		posts := cat.Table("public", "posts")
+		posts.Uniques = append(posts.Uniques, &introspect.Constraint{Name: "posts_author_id_key", Columns: []string{"author_id"}})
+		b := schema.New(cat, inflect.Default, schema.Options{FilterIndexedOnly: true, SingleRelations: single})
+		if err := advancedfilters.New(advancedfilters.DefaultSettings()).TransformSchema(context.Background(), b); err != nil {
+			t.Fatal(err)
+		}
+		if err := aggregates.New(enabledAggregates(), false).TransformSchema(context.Background(), b); err != nil {
+			t.Fatal(err)
+		}
+		built, err := b.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, perr := parser.ParseQuery(&ast.Source{Input: query})
+		if perr != nil {
+			t.Fatalf("parse: %v", perr)
+		}
+		if errs := validator.ValidateWithRules(built.Schema, doc, nil); len(errs) > 0 {
+			t.Fatalf("validate: %v", errs)
+		}
+		_, c := measure(doc.Operations[0].SelectionSet, doc.Fragments, nil, 100, 1, built)
+		return c
+	}
+	for _, tc := range []struct {
+		single bool
+		query  string
+		want   int
+	}{
+		{false, `{ userById(id: 1) { postsByAuthorId { nodes { title } } } }`, 202},
+		{true, `{ userById(id: 1) { postByAuthorId { title } } }`, 3},
+		{true, `{ allUsers(first: 1, filter: {postByAuthorId: {commentsByPostId: {aggregates: {max: {id: {lessThan: 2}}}}}}) { totalCount } }`, 12},
+	} {
+		if got := estimate(tc.single, tc.query); got != tc.want {
+			t.Errorf("cost(%s) = %d, want %d", tc.query, got, tc.want)
+		}
+	}
+}
+
 func TestCostMultiplierNeverRaisesCost(t *testing.T) {
 	// A query asking for fewer rows than the declared average fan-out must be
 	// charged the smaller requested page, not the average.

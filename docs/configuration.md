@@ -100,6 +100,7 @@ same names: `limits.*` (`max_body_bytes`, `max_depth`, `max_cost`,
 | `schema.functions` | `true` | expose PostgreSQL functions as custom queries/mutations |
 | `schema.expose_partitions` | `false` | expose partitions of partitioned tables as tables of their own (their rows are always reachable through the parent) |
 | `schema.domains` | `true` | each domain over a built-in scalar type becomes a custom scalar named after it (PostGraphile's behaviour); `false` types domains as their base type. See [Domains](domains.md) |
+| `schema.single_relations` | `false` | expose a backward relation over a unique foreign key as a nullable object with a singular name (`profileByUserId`, PostGraphile's behaviour) instead of a connection. Turning it on renames those relation fields, their filters, orderBy values and nested-mutation inputs. See [Relations to a single row](filtering.md#relations-to-a-single-row) |
 | `filters.indexed_only` | `true` | see [filtering.md](filtering.md) |
 | `filters.allow_columns` | `{}` | per-table extra filterable columns, overriding `indexed_only` |
 | `auth.mode` | `jwt` | credential source: `jwt` (bearer JWT), `headers` (claims from a trusted gateway) or `none` (no credentials); see [Row-level security](rls.md) |

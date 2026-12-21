@@ -205,10 +205,7 @@ func (p *Plugin) TransformSchema(_ context.Context, b *schema.Builder) error {
 				if fk.RefSchema != t.Schema || fk.RefTable != t.Name || omit.ManyHidden(child, fk) {
 					continue
 				}
-				relName := b.Inflect(inflect.KindRelationBackward, inflect.Input{
-					Schema: child.Schema, Table: child.Name, Columns: fk.Columns,
-					Constraint: fk.Name,
-				})
+				relName, _ := b.BackwardRelation(child, fk)
 				for _, ri := range rowInputs {
 					if ri.in == nil || ri.in.Field(relName) != nil {
 						continue

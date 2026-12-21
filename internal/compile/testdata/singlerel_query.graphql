@@ -1,0 +1,12 @@
+{
+  allUsers(
+    first: 2
+    orderBy: [PROFILE_BY_USER_ID__BIO_DESC]
+    filter: {profileByUserId: {bio: {startsWith: "a"}}, profileByUserIdExists: true}
+  ) {
+    nodes {
+      email
+      profileByUserId { bio userByUserId { id } }
+    }
+  }
+}
