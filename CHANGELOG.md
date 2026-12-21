@@ -12,6 +12,13 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- A computed column returning `geometry` or `geography` no longer reduces
+  `GeoJSONFilter` to `isNull` for every spatial column in the schema, and
+  takes the spatial operators itself, also when no table has a spatial
+  column (#148).
+
 ## [1.0.1] - 2026-12-19
 
 ### Changed

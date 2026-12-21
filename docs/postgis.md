@@ -148,6 +148,12 @@ friends are not generated, because PostGIS types have no meaningful scalar
 ordering (and Postgres would reject most of them). For the same reason spatial
 columns never appear in `condition:` or `distinctOn:`.
 
+A [computed column](plugins.md) returning `geometry` or `geography` takes the
+same `GeoJSONFilter` (`plugins.settings.advanced_filters.computed`). Its
+operators run on the function's result, so no index on the table's columns
+serves them, and since a function result has no type modifier, operands get
+the plain SRID rules of an unconstrained column.
+
 ### Bounding box (viewport queries)
 
 `BBoxInput` is `{minX, minY, maxX, maxY, srid}` — `srid` defaults to the

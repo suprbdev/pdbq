@@ -2,13 +2,18 @@ package postgis
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/suprbdev/pdbcore/introspect"
+	"github.com/suprbdev/pdbcore/postgis"
 	"github.com/suprbdev/pdbcore/testutil"
 	"github.com/suprbdev/pdbq/internal/inflect"
+	"github.com/suprbdev/pdbq/internal/plugin"
+	"github.com/suprbdev/pdbq/internal/plugins/advancedfilters"
 	"github.com/suprbdev/pdbq/internal/schema"
 )
 
@@ -103,6 +108,70 @@ func TestNoScalarOpsOnSpatialColumns(t *testing.T) {
 				t.Errorf("spatial column must not appear in distinctOn: %s", v.Name)
 			}
 		}
+	}
+}
+
+// buildComputed applies advanced_filters and the plugin to the fixture
+// catalog plus the computed column places_buffered(places) returning
+// pgType. dropSpatial removes the table columns of a PostGIS type.
+func buildComputed(t *testing.T, pgType string, dropSpatial bool, settings func(*Settings)) *schema.Builder {
+	t.Helper()
+	cat := testutil.FixtureCatalog()
+	cat.Functions = append(cat.Functions, &introspect.Function{
+		Schema: "public", Name: "places_buffered",
+		Args:       []introspect.FuncArg{{Name: "p", PGType: "places", TypeSchema: "public", Mode: introspect.ArgModeIn}},
+		ReturnType: pgType, ReturnTypeSchema: "public", Volatility: introspect.VolatilityStable,
+	})
+	if dropSpatial {
+		for _, tbl := range cat.Tables {
+			tbl.Columns = slices.DeleteFunc(tbl.Columns, func(c *introspect.Column) bool { return postgis.IsSpatial(c.PGType) })
+		}
+	}
+	b := schema.New(cat, inflect.Next(inflect.Default), schema.Options{Logger: slog.Default(), Functions: true})
+	s := DefaultSettings()
+	if settings != nil {
+		settings(&s)
+	}
+	reg := plugin.NewRegistry(advancedfilters.New(advancedfilters.DefaultSettings()), New(s))
+	if err := reg.TransformSchema(context.Background(), nil, b); err != nil {
+		t.Fatalf("TransformSchema: %v", err)
+	}
+	return b
+}
+
+func TestComputedSpatialColumnKeepsOperators(t *testing.T) {
+	for _, pgType := range []string{"geometry", "geography"} {
+		for _, dropSpatial := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/dropSpatial=%t", pgType, dropSpatial), func(t *testing.T) {
+				b := buildComputed(t, pgType, dropSpatial, nil)
+				f := b.Inputs["PlaceFilter"].Field("buffered")
+				if f == nil || f.Type != "GeoJSONFilter" || f.Computed == nil {
+					t.Fatalf("PlaceFilter.buffered = %+v, want a computed GeoJSONFilter field", f)
+				}
+				ops := b.Inputs["GeoJSONFilter"]
+				for _, op := range postgis.Ops() {
+					if got := ops.Field(op.Name); got == nil || got.Type != op.OperandType {
+						t.Errorf("GeoJSONFilter.%s = %+v, want type %s", op.Name, got, op.OperandType)
+					}
+				}
+				if got, want := len(ops.Fields), len(postgis.Ops()); got != want {
+					t.Errorf("GeoJSONFilter has %d fields, want %d", got, want)
+				}
+				if _, err := b.Build(); err != nil {
+					t.Errorf("Build: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestComputedSpatialColumnFiltersDisabled(t *testing.T) {
+	b := buildComputed(t, "geometry", false, func(s *Settings) { s.Filters = false })
+	if ops := b.Inputs["GeoJSONFilter"]; len(ops.Fields) != 1 || ops.Field("isNull") == nil {
+		t.Errorf("GeoJSONFilter has %d fields with filters disabled, want only isNull", len(ops.Fields))
+	}
+	if _, err := b.Build(); err != nil {
+		t.Errorf("Build: %v", err)
 	}
 }
 
