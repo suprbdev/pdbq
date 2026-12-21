@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-21
+
 ### Fixed
 
 - A computed column returning `geometry` or `geography` no longer reduces
@@ -660,7 +662,8 @@ Initial release.
 
 Initial release.
 
-[Unreleased]: https://github.com/suprbdev/pdbq/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/suprbdev/pdbq/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/suprbdev/pdbq/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/suprbdev/pdbq/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/suprbdev/pdbq/compare/v1.0.0-rc.2...v1.0.0
 [1.0.0-rc.2]: https://github.com/suprbdev/pdbq/compare/v1.0.0-rc.1...v1.0.0-rc.2
