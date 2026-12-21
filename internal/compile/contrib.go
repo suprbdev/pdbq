@@ -359,12 +359,12 @@ func (s *stmt) contribJSON(ref string, c *introspect.Column, sel ast.SelectionSe
 		return ci.Own.Codec.OutputJSONSQL(ref), true
 	case contribtype.Range:
 		v := s.alias("rg")
-		return fmt.Sprintf("(SELECT %s FROM (SELECT %s AS r) AS %s WHERE %s.r IS NOT NULL)",
-			s.rangeObject(ci, v+".r", sel), ref, v, v), true
+		return fmt.Sprintf("(SELECT %s FROM (SELECT %s AS r%s) AS %s WHERE %s.r IS NOT NULL)",
+			s.rangeObject(ci, v+".r", sel), ref, evalOnce, v, v), true
 	case contribtype.Multirange:
 		v, e := s.alias("mr"), s.alias("rg")
-		return fmt.Sprintf("(SELECT CASE WHEN %s.m IS NULL THEN NULL ELSE coalesce((SELECT json_agg(%s ORDER BY %s.r) FROM unnest(%s.m) AS %s(r)), '[]'::json) END FROM (SELECT %s AS m) AS %s)",
-			v, s.rangeObject(ci, e+".r", sel), e, v, e, ref, v), true
+		return fmt.Sprintf("(SELECT CASE WHEN %s.m IS NULL THEN NULL ELSE coalesce((SELECT json_agg(%s ORDER BY %s.r) FROM unnest(%s.m) AS %s(r)), '[]'::json) END FROM (SELECT %s AS m%s) AS %s)",
+			v, s.rangeObject(ci, e+".r", sel), e, v, e, ref, evalOnce, v), true
 	}
 	return "", false
 }
@@ -389,7 +389,7 @@ func (s *stmt) latLonJSON(ci contribtype.Column, ref string, sel ast.SelectionSe
 			pairs = append(pairs, key, a.SQL(e))
 		}
 	}
-	return fmt.Sprintf("(SELECT %s FROM (SELECT %s AS e) AS %s WHERE %s IS NOT NULL)", buildJSONObject(pairs), ref, v, e)
+	return fmt.Sprintf("(SELECT %s FROM (SELECT %s AS e%s) AS %s WHERE %s IS NOT NULL)", buildJSONObject(pairs), ref, evalOnce, v, e)
 }
 
 // rangeObject renders the selection of a range object over a non-null range

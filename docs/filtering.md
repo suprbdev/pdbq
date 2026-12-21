@@ -204,6 +204,30 @@ pagination works under relational orderings (the anchor row's value is
 re-evaluated by subquery). Disable with
 `plugins.settings.advanced_filters.relation_order: false`.
 
+## Computed columns
+
+With the `advanced_filters` plugin (on by default), a
+[computed column](functions.md) can be filtered and ordered by like a
+column: `postCount: {greaterThan: "5"}`, `orderBy: [POST_COUNT_DESC]`. The
+function must be stable or immutable, return one scalar or enum value, and
+take nothing but the row without a default:
+
+```sql
+CREATE FUNCTION app.posts_excerpt(p app.posts, len int DEFAULT 80) RETURNS text …;
+```
+
+**Filters and orderings always use the defaults**, not the arguments given
+to the selected field: `allPosts(orderBy: [EXCERPT_ASC]) { nodes {
+excerpt(len: 3) } }` orders by the 80-character excerpt. Give the function a
+default that suits comparison, or write a second one.
+
+A function with an overload that can also be called with the row alone is
+left out, since PostgreSQL would reject the call as ambiguous. Computed
+filters are not index-backed and so bypass `filters.indexed_only`; `@omit
+filter` / `@omit order` on the function, or
+`plugins.settings.advanced_filters.computed` and `computed_opt_in`, close
+them off.
+
 ## distinctOn
 
 `distinctOn` takes a list of `<Types>DistinctOn` column enum values and

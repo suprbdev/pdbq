@@ -181,8 +181,8 @@ pattern: the plugin implements only `SchemaHook`, yet changes compiled SQL.
   orderBy values (`USER_BY_AUTHOR_ID__EMAIL_ASC` on posts,
   `POSTS_BY_AUTHOR_ID__TITLE_DESC` on users; reverse relations aggregate with
   `MIN`/`MAX`) — and exposes eligible
-  computed columns (single
-  row-argument stable functions) as filter fields and orderBy enum values
+  computed columns (stable functions whose arguments after the row all have
+  defaults, which apply) as filter fields and orderBy enum values
   (`postCount: BigIntFilter`, `POST_COUNT_DESC`).
 - Each added field carries a binding (`InputField.Relation`,
   `InputField.Computed`, `EnumValue.Computed`, `EnumValue.Relation`) that
@@ -242,7 +242,7 @@ and `FieldMeta.ScanCost` feeds the cost estimate; see
 - **CatalogHook** — parses and indexes every comment's tags, then edits the
   catalog: fully-omitted tables/functions/constraints are removed, mutation
   omits clear privilege flags, `@primaryKey`/`@unique`/`@foreignKey` add
-  logical constraints, `@notNull` fixes view nullability, `@filterable` adds
+  logical constraints (`@foreignKey` on composite types too), `@notNull` fixes view nullability, `@filterable` adds
   a synthetic index (the builder's indexed-only allow set). It then drops
   what an omitted object would leave reachable: keys over a column hidden
   from read, and functions over an omitted table's rows.

@@ -25,9 +25,10 @@
 //     plugins.settings.advanced_filters.relation_order (also off when
 //     relations is off).
 //   - computed-column filtering and ordering: stable/immutable row-type
-//     functions without extra arguments become filter fields and orderBy
-//     enum values (postCount: {gt: "5"}, orderBy: [POST_COUNT_DESC]),
-//     compiled as function calls over the current row.
+//     functions whose extra arguments, if any, all have defaults become
+//     filter fields and orderBy enum values (postCount: {gt: "5"}, orderBy:
+//     [POST_COUNT_DESC]), compiled as function calls over the current row.
+//     The defaults apply whatever arguments the selected field is given.
 //
 // The plugin only adds schema surface plus catalog bindings; the compiler
 // reads the bindings from schema.Built and stays inert when they are absent,
@@ -58,6 +59,7 @@ package advancedfilters
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	coreinflect "github.com/suprbdev/pdbcore/inflect"
@@ -85,7 +87,7 @@ const Name = "advanced_filters"
 // Settings is the plugins.settings.advanced_filters section.
 type Settings struct {
 	Relations      bool `koanf:"relations" doc:"Relation filters (forward, reverse some/none/every and the <rel>Exists variants)."`
-	Computed       bool `koanf:"computed" doc:"Filtering and ordering by computed columns (single row-argument stable functions; needs schema.functions). Computed filters are not index-backed, so they bypass filters.indexed_only."`
+	Computed       bool `koanf:"computed" doc:"Filtering and ordering by computed columns (stable functions of the row whose other arguments all have defaults; needs schema.functions). Computed filters are not index-backed, so they bypass filters.indexed_only."`
 	RelationOrder  bool `koanf:"relation_order" doc:"One-level relational orderBy values (REL__COLUMN_ASC/_DESC); off as well when relations is off."`
 	RelationsOptIn bool `koanf:"relations_opt_in" doc:"Only foreign keys tagged @filterable get relation filters, and only those tagged @sortable relational orderBy values."`
 	ComputedOptIn  bool `koanf:"computed_opt_in" doc:"Only computed-column functions tagged @filterable get filter fields, and only those tagged @sortable orderBy values."`
@@ -327,33 +329,36 @@ func orderableColumns(b *schema.Builder, t *introspect.Table) []*introspect.Colu
 	return out
 }
 
-// addComputed exposes eligible computed columns (single row argument,
-// stable/immutable, scalar/enum non-array return) as filter fields and
-// orderBy enum values on their table.
+// addComputed exposes eligible computed columns (see notComparable) as filter
+// fields and orderBy enum values on their table. A function tagged to opt in
+// (@filterable, @sortable or their @behavior spellings) that is not eligible
+// is logged.
 func (p *Plugin) addComputed(b *schema.Builder) {
 	for _, f := range b.Catalog.Functions {
-		if len(f.Args) != 1 || f.ReturnsSet || f.ReturnType == "void" ||
-			f.Volatility == introspect.VolatilityVolatile ||
-			strings.HasPrefix(f.ReturnType, "_") {
-			continue
-		}
 		skipFilter, skipOrder := filterOmits(f.Comment, p.computedOptIn)
 		if skipFilter && skipOrder {
 			continue
 		}
+		tags, _ := smarttags.Parse(f.Comment)
+		warn := func(what, reason string) {
+			b.Options.Logger.Warn("advanced_filters: computed column tagged for "+what+" is not exposed: "+reason,
+				"function", f.Schema+"."+f.Name)
+		}
+		if reason := notComparable(b.Catalog, f); reason != "" {
+			if tags.Filterable() || tags.Sortable() {
+				warn("filtering or ordering", reason)
+			}
+			continue
+		}
 		t := b.Catalog.Table(f.Args[0].TypeSchema, f.Args[0].PGType)
-		if t == nil {
-			continue
-		}
-		// Row/composite returns have no operator set.
-		if b.Catalog.Table(f.ReturnTypeSchema, f.ReturnType) != nil ||
-			b.Catalog.Composite(f.ReturnTypeSchema, f.ReturnType) != nil {
-			continue
-		}
 		fieldName := b.Inflect(inflect.KindComputedField, inflect.Input{
 			Schema: f.Schema, Table: t.Name, Function: f.Name,
 		})
-		if in := filterInput(b, t); !skipFilter && in != nil && in.Field(fieldName) == nil {
+		in := filterInput(b, t)
+		if in == nil && !skipFilter && tags.Filterable() {
+			warn("filtering", "its table has no filter input")
+		}
+		if !skipFilter && in != nil && in.Field(fieldName) == nil {
 			ret := &introspect.Column{Name: f.Name, PGType: f.ReturnType, TypeSchema: f.ReturnTypeSchema}
 			if f.ReturnDomain != "" {
 				ret = schema.FuncReturnColumn(b.Catalog, f)
@@ -366,7 +371,11 @@ func (p *Plugin) addComputed(b *schema.Builder) {
 			})
 		}
 		orderName := b.Inflect(inflect.KindOrderByTypeName, inflect.Input{Schema: t.Schema, Table: t.Name})
-		if en := b.Enums[orderName]; !skipOrder && en != nil {
+		en := b.Enums[orderName]
+		if en == nil && !skipOrder && tags.Sortable() {
+			warn("ordering", "its table has no orderBy enum")
+		}
+		if !skipOrder && en != nil {
 			base := coreinflect.EnumValue(fieldName)
 			if !en.HasValue(base+"_ASC") && !en.HasValue(base+"_DESC") {
 				en.Values = append(en.Values,
@@ -376,6 +385,44 @@ func (p *Plugin) addComputed(b *schema.Builder) {
 			}
 		}
 	}
+}
+
+// notComparable says why f cannot be filtered or ordered by as a computed
+// column, or "" when it can: it takes a table row and nothing else without a
+// default, is not volatile, and returns one value of a type with operators.
+func notComparable(cat *introspect.Catalog, f *introspect.Function) string {
+	switch {
+	case len(f.Args) == 0 || cat.Table(f.Args[0].TypeSchema, f.Args[0].PGType) == nil:
+		return "its first argument is not a row of an exposed table"
+	case len(f.PolymorphicFamilies()) > 0:
+		return "its signature is polymorphic"
+	case !rowCallable(f):
+		return "an argument after the row has no default"
+	case f.Volatility == introspect.VolatilityVolatile:
+		return "it is volatile"
+	case f.ReturnsSet:
+		return "it returns a set"
+	case f.ReturnType == "void" || strings.HasPrefix(f.ReturnType, "_") ||
+		cat.Table(f.ReturnTypeSchema, f.ReturnType) != nil || cat.Composite(f.ReturnTypeSchema, f.ReturnType) != nil:
+		return "it does not return a scalar"
+	case len(f.Args) > 1 && ambiguous(cat, f):
+		return "an overload can be called with the row alone too"
+	}
+	return ""
+}
+
+// rowCallable reports whether f can be called with its first argument alone.
+func rowCallable(f *introspect.Function) bool {
+	return len(f.Args) > 0 && !slices.ContainsFunc(f.Args[1:], func(a introspect.FuncArg) bool { return !a.HasDefault })
+}
+
+// ambiguous reports whether PostgreSQL would reject a call of f with its row
+// alone as not unique: another overload taking the row accepts it as well.
+func ambiguous(cat *introspect.Catalog, f *introspect.Function) bool {
+	return slices.ContainsFunc(cat.Functions, func(o *introspect.Function) bool {
+		return o != f && o.Schema == f.Schema && o.Name == f.Name && rowCallable(o) &&
+			o.Args[0].TypeSchema == f.Args[0].TypeSchema && o.Args[0].PGType == f.Args[0].PGType
+	})
 }
 
 // filterInput resolves a table's <Type>Filter input, or nil when the table

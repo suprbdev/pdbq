@@ -1,0 +1,10 @@
+query {
+  matchPosts(first: 5) {
+    score
+    post { id title userByAuthorId { email } }
+  }
+  bestMatch { post { title } }
+  matchList { score post { title } }
+  postById(id: 1) { title closest { post { title } } }
+  matchGroup { label best { post { title } } }
+}

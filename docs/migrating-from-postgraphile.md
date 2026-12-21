@@ -169,6 +169,11 @@ The `smart_comments` plugin reads the same `COMMENT` syntax. Supported tags:
   no longer generates lookups, by-key mutations, cursors or `nodeId`. In
   PostGraphile the column stays filterable, which lets a client bisect hidden
   values. This is deliberate.
+- **`@foreignKey` works on composite types** as in PostGraphile, forward
+  only: the composite's object type gets the relation field.
+- **Computed columns with defaulted arguments** can be filtered and ordered
+  by, always with the defaults; see
+  [Computed columns](filtering.md#computed-columns).
 - **On a column, `@filterable` and `@sortable` are one tag**: either admits
   the column past the indexed-only policy for filtering and ordering
   together. On foreign keys and computed columns, in `advanced_filters`'

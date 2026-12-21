@@ -12,6 +12,33 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `@foreignKey` on a composite type gives its object type a relation field to
+  the referenced row, so a function returning `(spot_id, score)` values can
+  resolve the spots in the same query (#166). See
+  [Composite types](docs/smart-comments.md#composite-types-comment-on-type).
+- Computed columns whose arguments after the row all have defaults can be
+  filtered and ordered by; the defaults apply, whatever arguments the selected
+  field is given (#165). See
+  [Computed columns](docs/filtering.md#computed-columns).
+- A function tagged `@filterable`, `@sortable`, `@behavior +filterBy` or
+  `+orderBy` that cannot be filtered or ordered by is logged as a warning at
+  schema build, with the reason (#165).
+
+### Changed
+
+- Schema caches from earlier versions are rejected (catalog format 11);
+  regenerate with `pdbq schema dump`.
+
+### Fixed
+
+- Values taken apart into several output fields are evaluated once per row.
+  PostgreSQL merged the subquery meant to do so into the query and evaluated
+  the value once per field: a function returning a composite, a typed
+  geometry, a range or an interval ran up to 11 times per row, and typed
+  geometry columns were converted to GeoJSON several times (#164).
+
 ## [1.2.0] - 2026-12-21
 
 ### Added

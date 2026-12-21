@@ -197,12 +197,12 @@ func (s *stmt) intervalObject(ref string, sel ast.SelectionSet) string {
 func (s *stmt) intervalJSON(ci contribtype.Column, ref string, sel ast.SelectionSet) string {
 	v := s.alias("iv")
 	if !ci.Array {
-		return fmt.Sprintf("(SELECT %s FROM (SELECT %s AS i) AS %s WHERE %s.i IS NOT NULL)",
-			s.intervalObject(v+".i", sel), ref, v, v)
+		return fmt.Sprintf("(SELECT %s FROM (SELECT %s AS i%s) AS %s WHERE %s.i IS NOT NULL)",
+			s.intervalObject(v+".i", sel), ref, evalOnce, v, v)
 	}
 	e := s.alias("e")
-	return fmt.Sprintf("(SELECT CASE WHEN %s.a IS NULL THEN NULL ELSE (SELECT coalesce(json_agg(CASE WHEN %s.v IS NULL THEN NULL ELSE %s END ORDER BY %s.o), '[]'::json) FROM unnest(%s.a) WITH ORDINALITY AS %s(v, o)) END FROM (SELECT %s AS a) AS %s)",
-		v, e, s.intervalObject(e+".v", sel), e, v, e, ref, v)
+	return fmt.Sprintf("(SELECT CASE WHEN %s.a IS NULL THEN NULL ELSE (SELECT coalesce(json_agg(CASE WHEN %s.v IS NULL THEN NULL ELSE %s END ORDER BY %s.o), '[]'::json) FROM unnest(%s.a) WITH ORDINALITY AS %s(v, o)) END FROM (SELECT %s AS a%s) AS %s)",
+		v, e, s.intervalObject(e+".v", sel), e, v, e, ref, evalOnce, v)
 }
 
 // intervalLiteral renders an interval input value as the text PostgreSQL's

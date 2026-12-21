@@ -359,8 +359,8 @@ func (s *stmt) rasterSummaryStatsSQL(alias string, c *introspect.Column, f *ast.
 		}
 		pairs = append(pairs, key, j+"->"+quoteLiteral(sf.Name))
 	}
-	return fmt.Sprintf("(SELECT %s FROM (SELECT %s AS j) AS %s WHERE %s IS NOT NULL)",
-		buildJSONObject(pairs), postgis.RasterSummaryStatsJSONSQL(alias+"."+quoteIdent(c.Name), band), v, j), nil
+	return fmt.Sprintf("(SELECT %s FROM (SELECT %s AS j%s) AS %s WHERE %s IS NOT NULL)",
+		buildJSONObject(pairs), postgis.RasterSummaryStatsJSONSQL(alias+"."+quoteIdent(c.Name), band), evalOnce, v, j), nil
 }
 
 // rasterOp compiles one operator of RasterFilter: isNull, or intersects

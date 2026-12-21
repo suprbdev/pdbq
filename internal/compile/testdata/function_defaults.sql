@@ -1,21 +1,21 @@
 -- field: greet
-SELECT to_json(__fn.v) AS data FROM (SELECT "public"."greet"("name" => $1::"pg_catalog"."text") AS v) AS __fn
+SELECT to_json(__fn.v) AS data FROM (SELECT "public"."greet"("name" => $1::"pg_catalog"."text") AS v OFFSET 0) AS __fn
 -- args: ["Ada"]
 
 -- field: greet
-SELECT to_json(__fn.v) AS data FROM (SELECT "public"."greet"("name" => $1::"pg_catalog"."text", "greeting" => $2::"pg_catalog"."text") AS v) AS __fn
+SELECT to_json(__fn.v) AS data FROM (SELECT "public"."greet"("name" => $1::"pg_catalog"."text", "greeting" => $2::"pg_catalog"."text") AS v OFFSET 0) AS __fn
 -- args: ["Ada","Hi"]
 
 -- field: greet
-SELECT to_json(__fn.v) AS data FROM (SELECT "public"."greet"("name" => $1::"pg_catalog"."text", "greeting" => NULL::"pg_catalog"."text") AS v) AS __fn
+SELECT to_json(__fn.v) AS data FROM (SELECT "public"."greet"("name" => $1::"pg_catalog"."text", "greeting" => NULL::"pg_catalog"."text") AS v OFFSET 0) AS __fn
 -- args: ["Ada"]
 
 -- field: greet
-SELECT to_json(__fn.v) AS data FROM (SELECT "public"."greet"("name" => $1::"pg_catalog"."text", "greeting" => NULL::"pg_catalog"."text") AS v) AS __fn
+SELECT to_json(__fn.v) AS data FROM (SELECT "public"."greet"("name" => $1::"pg_catalog"."text", "greeting" => NULL::"pg_catalog"."text") AS v OFFSET 0) AS __fn
 -- args: ["Ada"]
 
 -- field: greet
-SELECT to_json(__fn.v) AS data FROM (SELECT "public"."greet"("name" => $1::"pg_catalog"."text") AS v) AS __fn
+SELECT to_json(__fn.v) AS data FROM (SELECT "public"."greet"("name" => $1::"pg_catalog"."text") AS v OFFSET 0) AS __fn
 -- args: ["Ada"]
 
 -- field: allUsers

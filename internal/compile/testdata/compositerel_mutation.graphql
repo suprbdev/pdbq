@@ -1,0 +1,6 @@
+mutation {
+  plain: recordMatch(input: {postId: 1}) { postMatch { postId score } }
+  related: recordMatch(input: {postId: 1}) { clientMutationId postMatch { score post { title } } }
+  set: recordMatches(input: {}) { postMatches { score post { title } } }
+  out: recordOut(input: {}) { result { n hit { post { title } } } }
+}

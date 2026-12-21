@@ -1,5 +1,5 @@
 -- field: postArr
-SELECT CASE WHEN __fn.v IS NULL THEN NULL ELSE (SELECT coalesce(json_agg(CASE WHEN ((__fn.v)[__e_1.o])::text IS NULL THEN NULL ELSE json_build_object('__typename', 'PostRow'::text, 'id', ((__fn.v)[__e_1.o])."id", 'title', ((__fn.v)[__e_1.o])."title") END ORDER BY __e_1.o), '[]'::json) FROM (SELECT generate_subscripts(__fn.v, 1) AS o) AS __e_1) END AS data FROM (SELECT "public"."post_arr"() AS v) AS __fn
+SELECT CASE WHEN __fn.v IS NULL THEN NULL ELSE (SELECT coalesce(json_agg(CASE WHEN ((__fn.v)[__e_1.o])::text IS NULL THEN NULL ELSE json_build_object('__typename', 'PostRow'::text, 'id', ((__fn.v)[__e_1.o])."id", 'title', ((__fn.v)[__e_1.o])."title") END ORDER BY __e_1.o), '[]'::json) FROM (SELECT generate_subscripts(__fn.v, 1) AS o) AS __e_1) END AS data FROM (SELECT "public"."post_arr"() AS v OFFSET 0) AS __fn
 -- args: null
 
 -- field: postTab
@@ -32,7 +32,7 @@ GROUP BY ()
 -- args: [100]
 
 -- field: userById
-SELECT json_build_object('postArr', (SELECT CASE WHEN __c_2.v IS NULL THEN NULL ELSE (SELECT coalesce(json_agg(CASE WHEN ((__c_2.v)[__e_3.o])::text IS NULL THEN NULL ELSE json_build_object('id', ((__c_2.v)[__e_3.o])."id") END ORDER BY __e_3.o), '[]'::json) FROM (SELECT generate_subscripts(__c_2.v, 1) AS o) AS __e_3) END FROM (SELECT "public"."users_post_arr"("u" => ROW(__t_1."id", __t_1."email", __t_1."full_name", __t_1."mood", __t_1."settings", __t_1."tags", __t_1."balance", __t_1."created_at", __t_1."address", __t_1."prev_addresses", __t_1."moods")::"public"."users") AS v) AS __c_2)) AS data
+SELECT json_build_object('postArr', (SELECT CASE WHEN __c_2.v IS NULL THEN NULL ELSE (SELECT coalesce(json_agg(CASE WHEN ((__c_2.v)[__e_3.o])::text IS NULL THEN NULL ELSE json_build_object('id', ((__c_2.v)[__e_3.o])."id") END ORDER BY __e_3.o), '[]'::json) FROM (SELECT generate_subscripts(__c_2.v, 1) AS o) AS __e_3) END FROM (SELECT "public"."users_post_arr"("u" => ROW(__t_1."id", __t_1."email", __t_1."full_name", __t_1."mood", __t_1."settings", __t_1."tags", __t_1."balance", __t_1."created_at", __t_1."address", __t_1."prev_addresses", __t_1."moods")::"public"."users") AS v OFFSET 0) AS __c_2)) AS data
 FROM "public"."users" AS __t_1
 WHERE __t_1."id" = $1
 LIMIT 1

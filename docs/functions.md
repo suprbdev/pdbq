@@ -79,6 +79,9 @@ COMMENT ON FUNCTION nearby_places(geometry) IS '@connection off';
   whether there is more.
 
 Functions returning scalars, composites or `RETURNS TABLE` records stay lists.
+A composite can still lead to a table row, for example to pair a row with a
+search score: see
+[`@foreignKey` on composite types](smart-comments.md#composite-types-comment-on-type).
 
 ## Parameters named like a paging argument
 
