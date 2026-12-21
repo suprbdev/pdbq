@@ -53,6 +53,8 @@ type Operation struct {
 	Settings map[string]string
 	// Role is the database role this operation runs as ("" = no switch).
 	Role string
+	// StatementTimeout is Request.StatementTimeout; hooks may change it.
+	StatementTimeout time.Duration
 	// ForceTx forces a transaction even when the global policy would skip it.
 	ForceTx bool
 	// Partial runs each root field of a mutation in its own savepoint, so a
@@ -291,6 +293,13 @@ type Request struct {
 	// its own savepoint. It is rejected while Options.PartialMutations is off
 	// and ignored for queries.
 	PartialMutations bool
+	// StatementTimeout, when positive, lowers the statement_timeout of every
+	// statement of the request. It never raises the one in force.
+	StatementTimeout time.Duration
+	// Contract names the contract whose schema the request runs on, for the
+	// App methods taking a Request; an Executor has one schema and ignores
+	// it.
+	Contract string
 }
 
 // Execute runs one GraphQL request end to end. Subscription operations are
@@ -418,17 +427,18 @@ func (e *Executor) prepare(ctx context.Context, req Request) (context.Context, *
 	maps.Copy(settings, req.Settings)
 
 	op := &Operation{
-		Name:       opDef.Name,
-		Type:       opDef.Operation,
-		Document:   doc,
-		Definition: opDef,
-		Vars:       vars,
-		Claims:     req.Claims,
-		Settings:   settings,
-		Role:       req.Role,
-		Partial:    req.PartialMutations && opDef.Operation == ast.Mutation,
-		Built:      e.Built,
-		inc:        inc,
+		Name:             opDef.Name,
+		Type:             opDef.Operation,
+		Document:         doc,
+		Definition:       opDef,
+		Vars:             vars,
+		Claims:           req.Claims,
+		Settings:         settings,
+		Role:             req.Role,
+		StatementTimeout: req.StatementTimeout,
+		Partial:          req.PartialMutations && opDef.Operation == ast.Mutation,
+		Built:            e.Built,
+		inc:              inc,
 	}
 	// Expose the operation (claims, role, vars) to everything downstream that
 	// only sees a context — notably CompileHook plugins.
@@ -542,7 +552,7 @@ func (e *Executor) CompileRequest(ctx context.Context, req Request) ([]CompiledF
 
 func (e *Executor) executeOperation(ctx context.Context, op *Operation, res *Result) {
 	rootFields := collectRootFields(op.Definition.SelectionSet, op.Document.Fragments, op.Vars)
-	needTx := op.ForceTx || op.Partial ||
+	needTx := op.ForceTx || op.Partial || op.StatementTimeout > 0 ||
 		e.Opts.TxPerRequest || op.Type == ast.Mutation ||
 		op.Role != "" || len(op.Claims) > 0 || len(op.Settings) > 0 || e.Opts.ClaimsJSONSetting != ""
 	if needTx {
@@ -672,7 +682,10 @@ func (e *Executor) batchTx(ctx context.Context, op *Operation, fields []txField,
 	mutation := op.Type == ast.Mutation
 	var scanErr error
 	var scannedAny bool
-	stmts := make([]pgexec.Stmt, 0, n)
+	stmts := make([]pgexec.Stmt, 0, n+1)
+	if op.StatementTimeout > 0 {
+		stmts = append(stmts, pgexec.Stmt{SQL: statementTimeoutSQL, Args: []any{statementTimeoutArg(op.StatementTimeout)}})
+	}
 	for i := range fields {
 		tf := &fields[i]
 		if tf.stmt == nil {
@@ -781,6 +794,9 @@ func (e *Executor) interactiveTx(ctx context.Context, op *Operation, fields []tx
 	err := pgexec.RunTx(ctx, e.Pool, opts, id, func(q pgexec.Querier) error {
 		res.reset()
 		lastFnErr = nil
+		if err := lowerStatementTimeout(ctx, q, op); err != nil {
+			return err
+		}
 		for _, tf := range fields {
 			val, err := tf.val, tf.err
 			if tf.stmt != nil {
@@ -826,6 +842,9 @@ func (e *Executor) partialTx(ctx context.Context, op *Operation, fields []txFiel
 	}
 	err := runTx(ctx, e.Pool, opts, id, func(q pgexec.Querier) error {
 		res.reset()
+		if err := lowerStatementTimeout(ctx, q, op); err != nil {
+			return err
+		}
 		for _, tf := range fields {
 			val, err := tf.val, tf.err
 			if err == nil && tf.stmt != nil {

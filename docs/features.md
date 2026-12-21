@@ -246,7 +246,9 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] `CompileHook` — wrap SQL generation per root field
 - [x] `RequestHook` — before/after operation, context + tx control
 - [x] Enable/disable/configure per plugin via `plugins.*` config
+- [x] Connection fields: a `SchemaHook` adds a field computed over a connection's filtered rows with `SchemaBuilder.AddConnectionField` — see [Connection fields](plugins.md#connection-fields)
 - [x] Library embedding: `pdbq.New(cfg, pdbq.WithPlugins(...))`
+- [x] Custom routes next to the GraphQL handler: `App.Authenticate`, `App.ExecuteAs` and `App.RunAs` — see [Embedding](plugins.md#embedding-custom-routes-next-to-graphql)
 - [x] Collision detection at schema build (warnings; relation-name conflicts are errors)
 - [x] Built-in: `simple_names` (opt-in short names, `plugins.settings.simple_names.enabled`)
 - [x] Built-in: `nested_mutations`

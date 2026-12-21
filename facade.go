@@ -10,9 +10,11 @@ import (
 
 	"github.com/suprbdev/pdbcore/confx"
 	"github.com/suprbdev/pdbcore/introspect"
+	"github.com/suprbdev/pdbcore/pgexec"
 	"github.com/suprbdev/pdbcore/watch"
 	"github.com/suprbdev/pdbq/internal/compile"
 	"github.com/suprbdev/pdbq/internal/config"
+	"github.com/suprbdev/pdbq/internal/errcode"
 	"github.com/suprbdev/pdbq/internal/exec"
 	"github.com/suprbdev/pdbq/internal/inflect"
 	"github.com/suprbdev/pdbq/internal/live"
@@ -92,6 +94,61 @@ type (
 	ExecRequest    = exec.Request
 )
 
+// Types a [SchemaHook] builds the schema from.
+type (
+	Table                  = introspect.Table
+	Column                 = introspect.Column
+	Field                  = schema.Field
+	FieldMeta              = schema.FieldMeta
+	FieldKind              = schema.FieldKind
+	Arg                    = schema.Arg
+	Object                 = schema.Object
+	Input                  = schema.Input
+	InputField             = schema.InputField
+	Enum                   = schema.Enum
+	EnumValue              = schema.EnumValue
+	ConnectionField        = schema.ConnectionField
+	ConnectionFieldContext = schema.ConnectionFieldContext
+	ConnectionFieldFunc    = schema.ConnectionFieldFunc
+	ConnectionSQL          = schema.ConnectionSQL
+)
+
+// Types of the routes an embedder serves next to App.Handler (see
+// [App.Authenticate], [App.ExecuteAs] and [App.RunAs]).
+type (
+	Identity  = server.Identity
+	AuthError = server.AuthError
+	Querier   = pgexec.Querier
+)
+
+// ErrorCode is the extensions.code of an error.
+type ErrorCode = errcode.Code
+
+// ErrNotExposed is returned by SchemaBuilder.AddConnectionField when the
+// schema being built has no connection of the table, or hides a column the
+// field reads. A plugin that serves several schemas skips the field then.
+var ErrNotExposed = schema.ErrNotExposed
+
+// UserErrorf returns an error whose message reaches the client, with code
+// invalid_argument, from a [CompileHook] or a [ConnectionFieldFunc]. Any
+// other error of theirs is reported as internal. The message must not name
+// tables, columns or SQL types.
+func UserErrorf(format string, args ...any) error { return compile.UserErrorf(format, args...) }
+
+// UserErrorCodef is UserErrorf with another code.
+func UserErrorCodef(code ErrorCode, format string, args ...any) error {
+	return compile.UserErrorCodef(code, format, args...)
+}
+
+// QuoteIdent renders name as a quoted SQL identifier.
+func QuoteIdent(name string) string { return compile.QuoteIdent(name) }
+
+// WriteAuthError answers a request that [App.Authenticate] refused with err,
+// as /graphql does: the status, the WWW-Authenticate challenge and a JSON
+// body holding the error. An error other than an [*AuthError] is answered
+// with 500 and its message left out.
+func WriteAuthError(w http.ResponseWriter, err error) { server.WriteAuthError(w, err) }
+
 // Handler runs the boot pipeline (introspect -> plugins -> schema ->
 // executor) and returns the GraphQL http.Handler for embedding in a larger
 // mux. Watch mode, when enabled, hot-swaps the schema behind the returned
@@ -124,7 +181,7 @@ func (a *App) buildServer(ctx context.Context) (httpServer, error) {
 	if a.mintErr != nil {
 		return nil, a.mintErr
 	}
-	authn, err := server.NewAuthenticator(a.Config.Auth, a.Config.Roles, a.Log)
+	authn, err := a.authenticator()
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +256,7 @@ func (a *App) buildServer(ctx context.Context) (httpServer, error) {
 			a.installLive(wctx, tracker)
 		})
 	}
+	a.serving.Store(&map[string]*server.Server{"": srv})
 	return srv, nil
 }
 
@@ -212,6 +270,7 @@ func (a *App) buildContractServer(ctx context.Context, cat *introspect.Catalog, 
 		group.SetMetrics(a.metrics, a.Config.Metrics.Path)
 	}
 	servers := make([]*server.Server, len(a.Config.Contracts))
+	serving := make(map[string]*server.Server, len(a.Config.Contracts))
 	for i, ct := range a.Config.Contracts {
 		built, err := a.BuildContractSchema(ctx, cat, ct.Name)
 		if err != nil {
@@ -223,7 +282,7 @@ func (a *App) buildContractServer(ctx context.Context, cat *introspect.Catalog, 
 		}
 		srv.SetMetrics(a.metricsFor(ct.Name), "")
 		group.Add(ct.URLPath(""), srv)
-		servers[i] = srv
+		servers[i], serving[ct.Name] = srv, srv
 		a.Log.Info("contract ready", "contract", ct.Name, "path", ct.URLPath(""))
 	}
 	var tracker *live.Tracker
@@ -264,6 +323,7 @@ func (a *App) buildContractServer(ctx context.Context, cat *introspect.Catalog, 
 			a.installLive(wctx, tracker)
 		})
 	}
+	a.serving.Store(&serving)
 	return group, nil
 }
 

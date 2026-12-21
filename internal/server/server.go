@@ -22,7 +22,6 @@ import (
 	"github.com/suprbdev/pdbcore/confx"
 	"github.com/suprbdev/pdbcore/httpx"
 	"github.com/suprbdev/pdbcore/metrics"
-	"github.com/suprbdev/pdbcore/pgexec"
 	"github.com/suprbdev/pdbq/internal/config"
 	"github.com/suprbdev/pdbq/internal/errcode"
 	"github.com/suprbdev/pdbq/internal/exec"
@@ -181,6 +180,9 @@ func (s *Server) RouteClass(r *http.Request) string {
 	}
 	return metrics.DefaultRoute
 }
+
+// Executor returns the executor serving requests now; Swap replaces it.
+func (s *Server) Executor() *exec.Executor { return s.executor.Load() }
 
 // Swap atomically replaces the executor (and SDL) — watch mode.
 func (s *Server) Swap(ex *exec.Executor, sdl string) {
@@ -385,7 +387,7 @@ func (s *Server) handleGraphQL(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	claims, role, ok := s.authenticate(w, r)
+	id, ok := s.authenticate(w, r)
 	if !ok {
 		return
 	}
@@ -395,9 +397,9 @@ func (s *Server) handleGraphQL(w http.ResponseWriter, r *http.Request) {
 		Query:            req.Query,
 		OperationName:    req.OperationName,
 		Variables:        req.Variables,
-		Claims:           claims,
-		Settings:         s.cfg.RequestSettings.FromRequest(r),
-		Role:             role,
+		Claims:           id.Claims,
+		Settings:         id.Settings,
+		Role:             id.Role,
 		PartialMutations: req.partialMutations(),
 	}
 	if s.streamsIncremental(r) {
@@ -447,7 +449,7 @@ func (s *Server) writeResult(w http.ResponseWriter, res *exec.Result) {
 // introspection query for: without credentials only when roles.anonymous is
 // set, else 401 (or 403) like /graphql.
 func (s *Server) handleSDL(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := s.authenticate(w, r); !ok {
+	if _, ok := s.authenticate(w, r); !ok {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -467,32 +469,15 @@ func (s *Server) handleGraphiQL(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte(page)) //nolint:errcheck
 }
 
-// authenticate resolves r's claims and role. When the credentials are
-// refused or the role can never be assumed it answers the request (401 or
-// 403) and reports false.
-func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (map[string]any, string, bool) {
-	claims, role, err := s.auth.Authenticate(r)
+// authenticate resolves the identity of r. When the credentials are refused
+// it answers the request (401 or 403) and reports false.
+func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (Identity, bool) {
+	id, err := Authenticate(s.auth, s.cfg.RequestSettings, r)
 	if err != nil {
-		writeAuthError(w, err)
-		return nil, "", false
+		WriteAuthError(w, err)
+		return Identity{}, false
 	}
-	if role != "" && !pgexec.ValidRole(role) {
-		w.Header().Set("WWW-Authenticate", auth.Challenge(auth.ErrRoleNotAllowed))
-		writeError(w, http.StatusForbidden, errcode.RoleNotAllowed, fmt.Sprintf("role %q is not allowed", role))
-		return nil, "", false
-	}
-	return claims, role, true
-}
-
-// writeAuthError answers a request whose credentials were refused, with
-// the error's WWW-Authenticate challenge: 403 role_not_allowed for
-// auth.ErrRoleNotAllowed, else 401 auth_required or invalid_token.
-func writeAuthError(w http.ResponseWriter, err error) {
-	if c := auth.Challenge(err); c != "" {
-		w.Header().Set("WWW-Authenticate", c)
-	}
-	status, code := authErrorCode(err)
-	writeError(w, status, code, err.Error())
+	return id, true
 }
 
 // authErrorCode returns the HTTP status and code of an Authenticate error.

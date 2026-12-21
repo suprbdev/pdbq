@@ -12,40 +12,21 @@ import (
 	"github.com/suprbdev/pdbq/internal/schema"
 )
 
-// connectionAggregate compiles an aggregates or groupedAggregates field of a
-// connection over src into a scalar subquery. The subquery scans the
-// connection's filtered row set — the filter and condition arguments of conn
-// plus the parent correlation extraCond (%%ALIAS%% placeholder) — and never
-// its page, like totalCount.
-func (s *stmt) connectionAggregate(src rowSource, conn, f *ast.Field, meta *schema.FieldMeta, extraCond string, depth int) (string, error) {
-	if depth > s.maxDepth {
-		return "", errDepth(s.maxDepth)
-	}
-	alias := s.alias("a")
-	if src.call != "" {
-		if s.repeating == nil {
-			s.repeating = map[string]bool{}
-		}
-		s.repeating[alias] = true
-	}
-	where, err := s.whereClause(src.table, conn, alias, strings.ReplaceAll(extraCond, "%%ALIAS%%", alias))
+// aggregates renders the aggregates field of a connection over its filtered
+// rows as a scalar subquery.
+func (s *stmt) aggregates(rows connRows) (string, error) {
+	obj, err := s.aggregatesJSON(rows.field, rows.alias, "NULL::json")
 	if err != nil {
 		return "", err
 	}
-	if meta.Kind == schema.KindGroupedAggregates {
-		return s.groupedAggregates(src, f, alias, where)
-	}
-	obj, err := s.aggregatesJSON(f, alias, "NULL::json")
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("(SELECT %s FROM %s AS %s%s)", obj, s.from(src, alias), alias, where), nil
+	return fmt.Sprintf("(SELECT %s FROM %s%s)", obj, rows.from, rows.where()), nil
 }
 
 // groupedAggregates renders groupedAggregates: one aggregates object per
 // group of the filtered row set, groups ordered by their keys and capped at
-// the page-size limit. where is the WHERE clause over alias.
-func (s *stmt) groupedAggregates(src rowSource, f *ast.Field, alias, where string) (string, error) {
+// the page-size limit.
+func (s *stmt) groupedAggregates(rows connRows) (string, error) {
+	f, alias := rows.field, rows.alias
 	gv, _ := s.argValue(f, "groupBy")
 	vals, _ := gv.([]any)
 	if sv, ok := gv.(string); ok {
@@ -95,8 +76,8 @@ func (s *stmt) groupedAggregates(src rowSource, f *ast.Field, alias, where strin
 	if err != nil {
 		return "", err
 	}
-	inner := fmt.Sprintf("SELECT %s AS data, %s\nFROM %s AS %s%s\nGROUP BY %s%s\nORDER BY %s\nLIMIT %s",
-		obj, strings.Join(cols, ", "), s.from(src, alias), alias, where,
+	inner := fmt.Sprintf("SELECT %s AS data, %s\nFROM %s%s\nGROUP BY %s%s\nORDER BY %s\nLIMIT %s",
+		obj, strings.Join(cols, ", "), rows.from, rows.where(),
 		strings.Join(exprs, ", "), having, strings.Join(inOrder, ", "), strconv.Itoa(s.maxPageSize))
 	return fmt.Sprintf("(SELECT coalesce(json_agg(%s.data ORDER BY %s), '[]'::json) FROM (\n%s\n) AS %s)",
 		g, strings.Join(order, ", "), indent(inner), g), nil

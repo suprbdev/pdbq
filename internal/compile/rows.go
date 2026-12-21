@@ -802,7 +802,7 @@ func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, dep
 	if err != nil {
 		return "", err
 	}
-	var nodesFields, edgeNodeFields, aggFields []*ast.Field
+	var nodesFields, edgeNodeFields, rowsFields []*ast.Field
 	rowCols := map[*ast.Field]string{}
 	edgeSubs := map[*ast.Field][]*ast.Field{}
 	pageInfoSubs := map[*ast.Field][]*ast.Field{}
@@ -835,13 +835,17 @@ func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, dep
 				}
 			}
 		default:
-			if m := s.fieldMeta(connType, sub.Name); m != nil && (m.Kind == schema.KindAggregates || m.Kind == schema.KindGroupedAggregates) {
-				aggFields = append(aggFields, sub)
+			if overRows(s.fieldMeta(connType, sub.Name)) {
+				rowsFields = append(rowsFields, sub)
 			}
 		}
 	}
-	if len(aggFields) > 0 && len(dcols) > 0 {
-		return "", errUser("aggregates cannot be combined with distinctOn")
+	if len(rowsFields) > 0 && len(dcols) > 0 {
+		name := "aggregates"
+		if f := rowsFields[0]; s.fieldMeta(connType, f.Name).Kind == schema.KindConnectionField {
+			name = f.Name
+		}
+		return "", errUser("%s cannot be combined with distinctOn", name)
 	}
 
 	// ---- inner paginated scan ----
@@ -1026,10 +1030,10 @@ func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, dep
 		case "__typename":
 			pairs = append(pairs, key, quoteLiteral(connType)+"::text")
 		default:
-			if !slices.Contains(aggFields, cf) {
+			if !slices.Contains(rowsFields, cf) {
 				continue
 			}
-			expr, err := s.connectionAggregate(src, f, cf, s.fieldMeta(connType, cf.Name), extraCond, depth+1)
+			expr, err := s.connectionField(src, f, cf, s.fieldMeta(connType, cf.Name), extraCond, depth+1)
 			if err != nil {
 				return "", err
 			}

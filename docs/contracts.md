@@ -154,6 +154,12 @@ counted in contract mode. An embedder passing its own instance with
 `pdbq.WithMetrics` records every contract into that one instance, without a
 contract label.
 
+## Embedding
+
+A [custom route](plugins.md#embedding-custom-routes-next-to-graphql) names the
+contract a request runs on in `ExecRequest.Contract`. `App.ExecuteAs` refuses
+a request that names none when contracts are configured.
+
 ## CLI
 
 ```

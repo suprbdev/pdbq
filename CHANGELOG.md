@@ -12,6 +12,21 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `SchemaBuilder.AddConnectionField`: a plugin can add fields to a table's
+  connections, computed over their filtered rows (#179). The `pdbq` package
+  exports the types a `SchemaHook` needs (`Field`, `Arg`, `Object` and others),
+  `UserErrorf` and `OperationFromContext`. See
+  [Connection fields](docs/plugins.md#connection-fields).
+- `App.Authenticate`, `App.ExecuteAs` and `App.RunAs`: a custom route of an
+  embedding program can authenticate a request as `/graphql` does, run GraphQL
+  on the schema being served, and run SQL as the request's role (#180).
+  `ExecRequest.StatementTimeout` lowers `statement_timeout` for one request, and
+  `ExecRequest.Contract` picks a contract. See
+  [Embedding](docs/plugins.md#embedding-custom-routes-next-to-graphql).
+- `examples/embed`: a complete embedding program in a module of its own.
+
 ## [1.4.0] - 2026-12-21
 
 ### Added

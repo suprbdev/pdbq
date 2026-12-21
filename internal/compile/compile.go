@@ -488,6 +488,16 @@ func (s *stmt) listJSON(t *introspect.Table, f *ast.Field, extraCond string, dep
 }
 
 func (s *stmt) whereClause(t *introspect.Table, f *ast.Field, alias, extraCond string) (string, error) {
+	cond, err := s.rowsCond(t, f, alias, extraCond)
+	if err != nil || cond == "" {
+		return "", err
+	}
+	return "\nWHERE " + cond, nil
+}
+
+// rowsCond renders the condition on rows of t at alias that the filter and
+// condition arguments of f and extraCond make up, "" for none.
+func (s *stmt) rowsCond(t *introspect.Table, f *ast.Field, alias, extraCond string) (string, error) {
 	var conds []string
 	if extraCond != "" {
 		conds = append(conds, extraCond)
@@ -513,10 +523,7 @@ func (s *stmt) whereClause(t *introspect.Table, f *ast.Field, alias, extraCond s
 			conds = append(conds, cond)
 		}
 	}
-	if len(conds) == 0 {
-		return "", nil
-	}
-	return "\nWHERE " + strings.Join(conds, " AND "), nil
+	return strings.Join(conds, " AND "), nil
 }
 
 // orderTerm is one resolved ORDER BY column with its direction.
@@ -555,10 +562,17 @@ func (t orderTerm) plain() bool {
 // orderTerms maps orderBy enum values to order terms for rows of t read at
 // alias, always appending the primary key for a stable order when available.
 func (s *stmt) orderTerms(t *introspect.Table, f *ast.Field, alias string) []orderTerm {
+	ov, _ := s.argValue(f, "orderBy")
+	return s.orderTermsOf(t, f, argTypeName(f, "orderBy"), ov, alias)
+}
+
+// orderTermsOf is orderTerms for ov, the value (nil for none) of an argument
+// taking the orderBy enum enumName. The filter and near arguments of f give
+// the references that rank and distance values sort by.
+func (s *stmt) orderTermsOf(t *introspect.Table, f *ast.Field, enumName string, ov any, alias string) []orderTerm {
 	var terms []orderTerm
 	usedPK := false
-	if ov, ok := s.argValue(f, "orderBy"); ok {
-		enumName := argTypeName(f, "orderBy")
+	if ov != nil {
 		specs := s.c.Built.OrderBy[enumName]
 		vals, _ := ov.([]any)
 		if len(vals) == 0 {
