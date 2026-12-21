@@ -205,7 +205,8 @@ func TestParallelFieldsSnapshot(t *testing.T) {
 func TestParallelFieldsErrors(t *testing.T) {
 	const q = `{ a: slowFail(n: 1) b: slowWho(n: 2) c: slowFail(n: 3) d: slowWho(n: 4) }`
 	for _, iso := range []string{"read_committed", "repeatable_read"} {
-		run := func(fields int, query string, mutate func(*config.Config), headers map[string]string) string {
+		run := func(t *testing.T, fields int, query string, mutate func(*config.Config), headers map[string]string) string {
+			t.Helper()
 			return postRaw(t, parallelServer(t, fields, func(c *config.Config) {
 				headersIdentity(c)
 				c.TX.Isolation = iso
@@ -215,22 +216,22 @@ func TestParallelFieldsErrors(t *testing.T) {
 			}), query, headers)
 		}
 		t.Run(iso, func(t *testing.T) {
-			got, want := run(4, q, nil, nil), run(1, q, nil, nil)
+			got, want := run(t, 4, q, nil, nil), run(t, 1, q, nil, nil)
 			if got != want || strings.Index(got, "failure 1") > strings.Index(got, "failure 3") || !strings.Contains(got, `"b":"2|anonymous"`) {
 				t.Errorf("got  %s\nwant %s", got, want)
 			}
 			role := map[string]string{"X-Pdbq-Claim-Role": "no_such_role"}
-			if got, want := run(4, q, nil, role), run(1, q, nil, role); got != want {
+			if got, want := run(t, 4, q, nil, role), run(t, 1, q, nil, role); got != want {
 				t.Errorf("unknown role\ngot  %s\nwant %s", got, want)
 			}
 			retry := func(c *config.Config) { c.TX.MaxRetries = 2 }
-			if got := run(4, `{ a: flaky b: slowValue(n: 1) }`, retry, nil); got != `{"data":{"a":1,"b":1}}` {
+			if got := run(t, 4, `{ a: flaky b: slowValue(n: 1) }`, retry, nil); got != `{"data":{"a":1,"b":1}}` {
 				t.Errorf("serialization failure not retried: %s", got)
 			}
 			if iso == "repeatable_read" {
 				return
 			}
-			if got := run(4, `{ a: flaky b: slowValue(n: 1) }`, nil, nil); !strings.Contains(got, "pg:40001") || !strings.Contains(got, `"b":1`) {
+			if got := run(t, 4, `{ a: flaky b: slowValue(n: 1) }`, nil, nil); !strings.Contains(got, "pg:40001") || !strings.Contains(got, `"b":1`) {
 				t.Errorf("serialization failure without retries: %s", got)
 			}
 		})
