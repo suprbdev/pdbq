@@ -19,7 +19,7 @@ const (
 	KindCompositeField   FieldKind = "composite_field"   // attribute of a composite value, or column of a nested row value
 	KindRelationForward  FieldKind = "relation_forward"  // many-to-one: FK on this table (a connection for a PERIOD FK)
 	KindRelationBackward FieldKind = "relation_backward" // one-to-many: FK on the other table (an object when FieldMeta.Single)
-	KindListQuery        FieldKind = "list_query"
+	KindListQuery        FieldKind = "list_query"        // plain list of a table's rows (Options.SimpleLists)
 	KindConnectionQuery  FieldKind = "connection_query"
 	KindRowByKey         FieldKind = "row_by_key"
 	KindCreate           FieldKind = "create"
@@ -142,6 +142,14 @@ type FieldMeta struct {
 	Column     *introspect.Column     // for KindColumn
 	KeyColumns []string               // lookup / update / delete key
 	FK         *introspect.ForeignKey // for relations
+	// NodeID marks a KindRowByKey, KindUpdate or KindDelete field whose row
+	// is identified by a nodeId (the field's argument, or its input's field)
+	// rather than by the values of KeyColumns, the primary key.
+	NodeID bool
+	// List marks a KindListQuery field, or a KindRelationBackward or
+	// KindRelationForward one selecting its rows as a plain list rather than
+	// a connection (see [Options.SimpleLists]).
+	List bool
 	// Single marks a KindRelationBackward field selecting the only row that
 	// can reference the parent as an object rather than a connection (see
 	// [Builder.BackwardRelation]).
@@ -182,7 +190,7 @@ type FieldMeta struct {
 	// update. It is empty for deletes and for a create without settable
 	// columns, which inserts the column defaults. The key fields of a keyed
 	// update or delete are the input's fields bound to KeyColumns
-	// ([Built.InputColumns]).
+	// ([Built.InputColumns]), or its nodeId field with NodeID set.
 	Values string
 	// Score binds a KindScore field to its reference argument and
 	// expression.

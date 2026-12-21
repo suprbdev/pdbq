@@ -174,6 +174,49 @@ cursors (and have no `nodeId`). Notes:
   (one extra row is fetched); the opposite side reflects the supplied
   cursors.
 
+## Plain lists
+
+Clients that read a bounded list and need neither cursors nor `totalCount` can
+do without the `nodes` wrapper. `schema.simple_lists: true` adds a plain list
+next to every connection of a table's rows, at the root and on relations:
+
+```graphql
+{
+  allUsersList(first: 10, orderBy: [EMAIL_ASC]) {
+    email
+    postsByAuthorIdList(filter: {title: {startsWith: "a"}}) { title }
+  }
+}
+```
+
+- The name is the connection's plus `List`, so it follows `simple_names`
+  (`usersList`, `postsList`) and `@foreignFieldName`.
+- It takes the connection's `first`, `offset`, `orderBy`, `distinctOn`,
+  `filter`, `condition` and `near`, and returns `[User!]!` in the same order.
+  There is no `last`, `before` or `after`.
+- `first` above `limits.max_page_size` is an error. Without `first` the list
+  is cut at that limit, and the response names it in
+  [`extensions.truncated`](functions.md#truncated-lists).
+- `limits.max_cost` counts it like the rows of the connection:
+  `first`, or `limits.max_page_size` without it, times the selection, and
+  `@costMultiplier` applies.
+- What hides the connection hides the list: `@omit all`, `@omit read`,
+  `@omit many` and contracts.
+
+The setting covers the whole schema. The `@list` smart comment turns lists on
+for one table (its root list and every relation returning its rows) or one
+foreign key, and `@list off` turns them off. A foreign key's tag wins over its
+table's, and either over the setting. Both work with the `smart_comments`
+plugin disabled:
+
+```sql
+COMMENT ON TABLE activity IS '@list';
+COMMENT ON CONSTRAINT posts_author_id_fkey ON posts IS '@list off';
+```
+
+Connections stay as they are. A list whose name another field of its type
+already has is a schema build error.
+
 ## Relational ordering
 
 With the `advanced_filters` plugin (on by default), each `<Types>OrderBy`

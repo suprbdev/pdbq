@@ -10,13 +10,12 @@ import (
 )
 
 // TruncatedExtension is the key of the response's extensions listing the
-// lists of set-returning functions cut at the page-size cap, as
-// [Truncation] values.
+// plain lists cut at the page-size cap, as [Truncation] values.
 const TruncatedExtension = "truncated"
 
-// Truncation reports a list in the response that a set-returning function
-// had more rows for: the request did not size the list with first, and it
-// holds only Limit of them.
+// Truncation reports a list in the response (a set-returning function's or a
+// table's, schema.FieldMeta.List) that there were more rows for: the request
+// did not size the list with first, and it holds only Limit of them.
 type Truncation struct {
 	Path  ast.Path `json:"path"`
 	Limit int      `json:"limit"`

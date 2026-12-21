@@ -372,7 +372,13 @@ func (s *stmt) rowByKey(meta *schema.FieldMeta, f *ast.Field) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	conds, err := s.keyConds(t, meta.KeyColumns, f, alias)
+	var conds []string
+	if meta.NodeID {
+		v, _ := s.argValue(f, "nodeId")
+		conds, err = s.nodeIDConds(t, v, alias)
+	} else {
+		conds, err = s.keyConds(t, meta.KeyColumns, f, alias)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -420,43 +426,66 @@ func (s *stmt) periodCond(t *introspect.Table, period string, f *ast.Field, alia
 	return fmt.Sprintf("%s.%s @> %s::%s", alias, quoteIdent(period), s.param(s.coerce(c, v)), elem), nil
 }
 
+// listQuery compiles a root plain list field.
 func (s *stmt) listQuery(meta *schema.FieldMeta, f *ast.Field) (string, error) {
-	inner, err := s.listInner(meta.Table, f, "", "", 1)
+	return s.listJSON(meta.Table, f, "", 1)
+}
+
+// listJSON compiles a plain list over t (schema.FieldMeta.List) into a
+// one-row SELECT of the JSON array of its rows: the page a connection with
+// the same arguments scans. extraCond correlates the rows to a parent row as
+// in connectionJSON. Without first the list holds maxPageSize items, and the
+// scan reads one row more to tell whether that cut it.
+func (s *stmt) listJSON(t *introspect.Table, f *ast.Field, extraCond string, depth int) (string, error) {
+	plan, err := s.planPage(t, f, s.c.Built.TypeForTable[t.Schema+"."+t.Name])
+	if err != nil {
+		return "", err
+	}
+	dcols, err := s.distinctCols(f)
+	if err != nil {
+		return "", err
+	}
+	_, sized := s.argValue(f, "first")
+	cut := !sized
+	if w, ok := windowOf(f); ok && plan.emitKeyset && len(dcols) == 0 {
+		cut = cut && w.start < plan.limit && w.start+w.count >= plan.limit
+		plan.applyWindow(w)
+		s.streamed = append(s.streamed, w.id)
+	}
+	limit := plan.limit
+	if cut {
+		s.cuts = true
+		limit++
+	}
+
+	alias := s.alias("t")
+	s.scoreList(alias, f)
+	item, laterals, err := s.rowJSON(t, f.SelectionSet, alias, depth)
+	if err != nil {
+		return "", err
+	}
+	scan := pageScan{
+		src: rowSource{table: t}, alias: alias, plan: plan, limit: limit, distinct: dcols,
+		terms: reorderForDistinct(s.orderTerms(t, f, alias), dcols),
+		cols:  []string{item + " AS data"}, laterals: laterals,
+	}
+	page, offset, err := s.scanPage(scan, f, func() (string, error) {
+		return strings.ReplaceAll(extraCond, "%%ALIAS%%", alias), nil
+	})
 	if err != nil {
 		return "", err
 	}
 	sub := s.alias("s")
-	return fmt.Sprintf("SELECT coalesce(json_agg(%s.data), '[]'::json) AS data\nFROM (\n%s\n) AS %s",
-		sub, indent(inner), sub), nil
-}
-
-// listInner builds `SELECT <json> AS data FROM ... WHERE ... ORDER ... LIMIT`
-// for a table-valued field, applying filter/orderBy/first/offset arguments.
-// extraCond correlates the subquery to a parent row for backward relations.
-func (s *stmt) listInner(t *introspect.Table, f *ast.Field, extraCond, extraSelect string, depth int) (string, error) {
-	alias := s.alias("t")
-	s.scoreList(alias, f)
-	jsonExpr, laterals, err := s.rowJSON(t, f.SelectionSet, alias, depth)
-	if err != nil {
-		return "", err
+	item = sub + ".data"
+	if cut {
+		last := strconv.Itoa(plan.limit)
+		if plan.hasOffset && len(dcols) == 0 {
+			last = "(" + last + " + " + offset + ")"
+		}
+		item = cutItem(item, sub+".__rn", last)
 	}
-	where, err := s.whereClause(t, f, alias, extraCond)
-	if err != nil {
-		return "", err
-	}
-	order := s.orderClause(t, f, alias)
-	page, err := s.pageClause(f, 0)
-	if err != nil {
-		return "", err
-	}
-	sel := jsonExpr + " AS data"
-	if extraSelect != "" {
-		sel += ", " + extraSelect
-	}
-	// extraCond may reference the child alias via the %%ALIAS%% placeholder,
-	// since the alias is only allocated here.
-	q := fmt.Sprintf("SELECT %s\nFROM %s AS %s%s%s%s%s", sel, s.sourceRef(t, alias), alias, joinLaterals(laterals), where, order, page)
-	return strings.ReplaceAll(q, "%%ALIAS%%", alias), nil
+	return fmt.Sprintf("SELECT coalesce(json_agg(%s ORDER BY %s.__rn ASC), '[]'::json) AS data\nFROM (\n%s\n) AS %s",
+		item, sub, indent(page), sub), nil
 }
 
 func (s *stmt) whereClause(t *introspect.Table, f *ast.Field, alias, extraCond string) (string, error) {
@@ -693,10 +722,6 @@ func (s *stmt) relationOrderSQL(term orderTerm, alias string) string {
 		expr, s.sourceRef(rel.Table, sub), sub, join, limit)
 }
 
-func (s *stmt) orderClause(t *introspect.Table, f *ast.Field, alias string) string {
-	return s.renderOrder(t, s.orderTerms(t, f, alias), alias, false)
-}
-
 // distinctCols resolves the distinctOn argument to column names via the
 // enum's Column bindings (collected into Built.OrderBy).
 func (s *stmt) distinctCols(f *ast.Field) ([]string, error) {
@@ -753,39 +778,6 @@ func reorderForDistinct(terms []orderTerm, dcols []string) []orderTerm {
 		out = append(out, term)
 	}
 	return out
-}
-
-// pageClause renders LIMIT/OFFSET from first/offset (+ cursor extraOffset).
-// first above maxPageSize is rejected; maxPageSize is the default when first
-// is absent, so a LIMIT clause is always emitted.
-func (s *stmt) pageClause(f *ast.Field, extraOffset int) (string, error) {
-	limit := s.maxPageSize
-	if v, ok := s.argValue(f, "first"); ok {
-		if n, ok := toInt(v); ok {
-			if n < 0 {
-				return "", errUser("first must be >= 0")
-			}
-			if int(n) > s.maxPageSize {
-				return "", errPageSize("first", int(n), s.maxPageSize)
-			}
-			limit = int(n)
-		}
-	}
-	out := "\nLIMIT " + strconv.Itoa(limit)
-	off, hasOff := extraOffset, extraOffset > 0
-	if v, ok := s.argValue(f, "offset"); ok {
-		if n, ok := toInt(v); ok {
-			if n < 0 {
-				return "", errUser("offset must be >= 0")
-			}
-			off += int(n)
-			hasOff = true
-		}
-	}
-	if hasOff {
-		out += "\nOFFSET " + s.param(off)
-	}
-	return out, nil
 }
 
 // encodeCursorSQL renders the offset cursor of the row numbered rnExpr;

@@ -19,8 +19,9 @@ type streamWindow struct {
 // StreamWindow returns a copy of f, a list field, that compiles to the items
 // of its list at positions start to start+count-1 (0-based, in the list's
 // order) instead of the whole list. The compiler applies the window only to
-// the nodes and edges lists of a forward connection over a table with a
-// primary key, the lists it can page through in a stable order; it reports
+// the nodes and edges lists of a forward connection, and to the plain lists,
+// over a table with a primary key, the lists it can page through in a stable
+// order; it reports
 // id in Statement.Streamed when it did. Otherwise the field compiles to its
 // whole list.
 func StreamWindow(f *ast.Field, id, start, count int) *ast.Field {

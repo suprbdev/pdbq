@@ -102,6 +102,10 @@ func (b *Builder) addMutations(t *introspect.Table, filterName string) {
 		targets = append(targets, t.PrimaryKey)
 	}
 	targets = append(targets, t.Uniques...)
+	byNodeID := b.hasNodeIDFields(t)
+	nodeIDField := func(verb string) *InputField {
+		return &InputField{Name: "nodeId", Type: "ID!", Description: "The nodeId of the " + typeName + " to " + verb + "."}
+	}
 
 	// Upsert per key target: INSERT ... ON CONFLICT (target) DO UPDATE. Needs
 	// both INSERT and UPDATE privileges, and the create input to exist.
@@ -157,6 +161,15 @@ func (b *Builder) addMutations(t *introspect.Table, filterName string) {
 				Meta: &FieldMeta{Kind: KindUpdate, Table: t, KeyColumns: con.Columns, Values: patchField},
 			})
 		}
+		if byNodeID {
+			b.addTableMutation(t, "update", []*InputField{
+				nodeIDField("update"),
+				{Name: patchField, Type: patchName + "!", Description: "The values to set on the " + typeName + "."},
+			}, &Field{
+				Name: b.Inflect(inflect.KindUpdateByNodeIDMutation, ti),
+				Meta: &FieldMeta{Kind: KindUpdate, Table: t, KeyColumns: t.PrimaryKey.Columns, NodeID: true, Values: patchField},
+			})
+		}
 		// Filtered bulk update; only generated when the table has a filter type
 		// (a bulk write without a WHERE surface would be a foot-gun).
 		if filterName != "" {
@@ -186,6 +199,12 @@ func (b *Builder) addMutations(t *introspect.Table, filterName string) {
 			b.addTableMutation(t, "delete", fields, &Field{
 				Name: b.Inflect(kind, inflect.Input{Schema: t.Schema, Table: t.Name, Columns: con.Columns}),
 				Meta: &FieldMeta{Kind: KindDelete, Table: t, KeyColumns: con.Columns},
+			})
+		}
+		if byNodeID {
+			b.addTableMutation(t, "delete", []*InputField{nodeIDField("delete")}, &Field{
+				Name: b.Inflect(inflect.KindDeleteByNodeIDMutation, ti),
+				Meta: &FieldMeta{Kind: KindDelete, Table: t, KeyColumns: t.PrimaryKey.Columns, NodeID: true},
 			})
 		}
 		if filterName != "" {

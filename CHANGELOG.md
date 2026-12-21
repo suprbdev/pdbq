@@ -25,6 +25,17 @@ becomes the release notes of the next tag.
 - A function tagged `@filterable`, `@sortable`, `@behavior +filterBy` or
   `+orderBy` that cannot be filtered or ordered by is logged as a warning at
   schema build, with the reason (#165).
+- `schema.node_id_fields` (off by default) adds a lookup and update and delete
+  mutations keyed by `nodeId` to every table with a primary key:
+  `userByNodeId`, `updateUserByNodeId` and `deleteUserByNodeId`. A `nodeId` of
+  another type is an error (#167). See
+  [Fields keyed by nodeId](docs/mutations.md#fields-keyed-by-nodeid).
+- `schema.simple_lists` (off by default) adds a plain list next to every
+  connection of a table's rows, at the root and on relations: `allUsersList`,
+  `postsByAuthorIdList`. Without `first` it is cut at `limits.max_page_size`
+  and named in `extensions.truncated`. `@list` / `@list off` on a table or
+  foreign key overrides the setting (#168). See
+  [Plain lists](docs/filtering.md#plain-lists).
 
 ### Changed
 

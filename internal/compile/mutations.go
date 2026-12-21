@@ -248,11 +248,15 @@ func inputFieldType(built *schema.Built, inputType, field string) string {
 }
 
 // inputKeyConds builds `alias."col" = $n` for each key column of a keyed
-// update or delete, reading the field of its input bound to the column.
+// update or delete, reading the field of its input bound to the column, or
+// the input's nodeId (meta.NodeID).
 func (s *stmt) inputKeyConds(t *introspect.Table, meta *schema.FieldMeta, f *ast.Field, alias string) ([]string, error) {
 	input, inputType, err := s.mutationInput(f)
 	if err != nil {
 		return nil, err
+	}
+	if meta.NodeID {
+		return s.nodeIDConds(t, input["nodeId"], alias)
 	}
 	vals, err := InputKey(s.c.Built, inputType, input, meta.KeyColumns)
 	if err != nil {

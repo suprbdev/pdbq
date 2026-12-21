@@ -27,6 +27,7 @@ const (
 	KindAllRowsField       Kind = "all_rows_field"        // table -> collection connection query (allUsers)
 	KindRowByPKField       Kind = "row_by_pk_field"       // table -> single lookup (userById)
 	KindRowByUniqueField   Kind = "row_by_unique_field"   // unique lookup (userByEmail)
+	KindRowByNodeIDField   Kind = "row_by_node_id_field"  // global identifier lookup (userByNodeId)
 	KindFieldName          Kind = "field_name"            // column -> field (firstName)
 	KindEnumTypeName       Kind = "enum_type_name"        // pg enum -> GraphQL enum type
 	KindEnumValueName      Kind = "enum_value_name"       // pg enum value -> GraphQL enum value
@@ -39,27 +40,29 @@ const (
 	KindDeleteMutation     Kind = "delete_mutation"       // deleteUserById (primary key)
 	// The by-unique variants are distinct kinds so naming plugins can shorten
 	// the primary-key mutation without colliding with unique-constraint ones.
-	KindUpdateByUniqueMutation Kind = "update_by_unique_mutation" // updateUserByEmail
-	KindDeleteByUniqueMutation Kind = "delete_by_unique_mutation" // deleteUserByEmail
-	KindUpsertMutation         Kind = "upsert_mutation"           // upsertUserById (primary key)
-	KindUpsertByUniqueMutation Kind = "upsert_by_unique_mutation" // upsertUserByEmail
-	KindCreateManyMutation     Kind = "create_many_mutation"      // createManyUsers
-	KindUpdateManyMutation     Kind = "update_many_mutation"      // updateManyUsers (filtered)
-	KindDeleteManyMutation     Kind = "delete_many_mutation"      // deleteManyUsers (filtered)
-	KindCreateInput            Kind = "create_input"              // UserInput (the values of a created row)
-	KindPatchInput             Kind = "patch_input"               // UserPatch (the values an update sets)
-	KindPayloadTypeName        Kind = "payload_type_name"         // CreateUserPayload
-	KindPayloadDeletedNodeID   Kind = "payload_deleted_node_id"   // DeleteUserPayload -> deletedUserNodeId
-	KindRelationForward        Kind = "relation_forward"          // FK -> parent object field (userByAuthorId)
-	KindRelationBackward       Kind = "relation_backward"         // reverse FK -> child list field (postsByAuthorId)
-	KindRelationBackwardOne    Kind = "relation_backward_one"     // reverse FK over a unique key -> child object field (userProfileByUserId)
-	KindRelationForwardMany    Kind = "relation_forward_many"     // PERIOD FK -> parent connection field (roomBookingsByRoomIdAndValidAt)
-	KindFunctionField          Kind = "function_field"            // pg function -> query/mutation field
-	KindFunctionInput          Kind = "function_input"            // volatile function -> input object type (LoginInput)
-	KindFunctionPayload        Kind = "function_payload"          // volatile function -> payload object type (LoginPayload)
-	KindComputedField          Kind = "computed_field"            // row-type function -> field on the row's type (postCount)
-	KindFunctionRecord         Kind = "function_record"           // OUT/TABLE-parameter function -> its row object type (SearchStatsRecord)
-	KindDomainTypeName         Kind = "domain_type_name"          // pg domain -> custom scalar (Email)
+	KindUpdateByUniqueMutation Kind = "update_by_unique_mutation"  // updateUserByEmail
+	KindDeleteByUniqueMutation Kind = "delete_by_unique_mutation"  // deleteUserByEmail
+	KindUpdateByNodeIDMutation Kind = "update_by_node_id_mutation" // updateUserByNodeId
+	KindDeleteByNodeIDMutation Kind = "delete_by_node_id_mutation" // deleteUserByNodeId
+	KindUpsertMutation         Kind = "upsert_mutation"            // upsertUserById (primary key)
+	KindUpsertByUniqueMutation Kind = "upsert_by_unique_mutation"  // upsertUserByEmail
+	KindCreateManyMutation     Kind = "create_many_mutation"       // createManyUsers
+	KindUpdateManyMutation     Kind = "update_many_mutation"       // updateManyUsers (filtered)
+	KindDeleteManyMutation     Kind = "delete_many_mutation"       // deleteManyUsers (filtered)
+	KindCreateInput            Kind = "create_input"               // UserInput (the values of a created row)
+	KindPatchInput             Kind = "patch_input"                // UserPatch (the values an update sets)
+	KindPayloadTypeName        Kind = "payload_type_name"          // CreateUserPayload
+	KindPayloadDeletedNodeID   Kind = "payload_deleted_node_id"    // DeleteUserPayload -> deletedUserNodeId
+	KindRelationForward        Kind = "relation_forward"           // FK -> parent object field (userByAuthorId)
+	KindRelationBackward       Kind = "relation_backward"          // reverse FK -> child list field (postsByAuthorId)
+	KindRelationBackwardOne    Kind = "relation_backward_one"      // reverse FK over a unique key -> child object field (userProfileByUserId)
+	KindRelationForwardMany    Kind = "relation_forward_many"      // PERIOD FK -> parent connection field (roomBookingsByRoomIdAndValidAt)
+	KindFunctionField          Kind = "function_field"             // pg function -> query/mutation field
+	KindFunctionInput          Kind = "function_input"             // volatile function -> input object type (LoginInput)
+	KindFunctionPayload        Kind = "function_payload"           // volatile function -> payload object type (LoginPayload)
+	KindComputedField          Kind = "computed_field"             // row-type function -> field on the row's type (postCount)
+	KindFunctionRecord         Kind = "function_record"            // OUT/TABLE-parameter function -> its row object type (SearchStatsRecord)
+	KindDomainTypeName         Kind = "domain_type_name"           // pg domain -> custom scalar (Email)
 	// KindFunctionResultField names the result field of a volatile function's
 	// payload (post, integer, posts). Column carries the function's single
 	// output parameter, if it has exactly one; Value the result's named
@@ -73,6 +76,10 @@ const (
 	// KindManyPayloadTypeName names the payload of a bulk table mutation
 	// (CreateManyUsersPayload). Value carries the mutation's field name.
 	KindManyPayloadTypeName Kind = "many_payload_type_name"
+	// KindListField names the plain list declared next to a connection field
+	// (allUsersList, postsByAuthorIdList). Value carries the connection's
+	// field name.
+	KindListField Kind = "list_field"
 )
 
 // Default is the built-in PostGraphile-flavoured verbose naming.
@@ -86,6 +93,8 @@ func Default(kind Kind, in Input) string {
 		return inflect.LowerCamel(inflect.Singularize(in.Table)) + "By" + inflect.ByColumns(in.Columns)
 	case KindRowByUniqueField:
 		return inflect.LowerCamel(inflect.Singularize(in.Table)) + "By" + inflect.ByColumns(in.Columns)
+	case KindRowByNodeIDField:
+		return inflect.LowerCamel(inflect.Singularize(in.Table)) + "ByNodeId"
 	case KindFieldName:
 		return inflect.LowerCamel(in.Column)
 	case KindEnumTypeName:
@@ -108,6 +117,10 @@ func Default(kind Kind, in Input) string {
 		return "update" + inflect.UpperCamel(inflect.Singularize(in.Table)) + "By" + inflect.ByColumns(in.Columns)
 	case KindDeleteMutation, KindDeleteByUniqueMutation:
 		return "delete" + inflect.UpperCamel(inflect.Singularize(in.Table)) + "By" + inflect.ByColumns(in.Columns)
+	case KindUpdateByNodeIDMutation:
+		return "update" + inflect.UpperCamel(inflect.Singularize(in.Table)) + "ByNodeId"
+	case KindDeleteByNodeIDMutation:
+		return "delete" + inflect.UpperCamel(inflect.Singularize(in.Table)) + "ByNodeId"
 	case KindUpsertMutation, KindUpsertByUniqueMutation:
 		return "upsert" + inflect.UpperCamel(inflect.Singularize(in.Table)) + "By" + inflect.ByColumns(in.Columns)
 	case KindCreateManyMutation:
@@ -126,6 +139,8 @@ func Default(kind Kind, in Input) string {
 		return inflect.UpperCamel(in.Column) + inflect.UpperCamel(inflect.Singularize(in.Table)) + "Payload" // Column carries the verb here
 	case KindManyPayloadTypeName:
 		return inflect.UpperCamel(in.Value) + "Payload"
+	case KindListField:
+		return in.Value + "List"
 	case KindPayloadDeletedNodeID:
 		return "deleted" + inflect.UpperCamel(inflect.Singularize(in.Table)) + "NodeId"
 	case KindRelationForward, KindRelationBackwardOne:

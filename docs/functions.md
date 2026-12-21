@@ -34,6 +34,8 @@ says so in its `extensions`:
 }
 ```
 
+The [plain lists](filtering.md#plain-lists) of tables are reported the same way.
+
 There is one entry per cut list. `path` is its response path, with aliases and
 list indexes, like an error's. A list that ends exactly at the limit is not
 reported, nor is one whose size the request chose with `first`. The result

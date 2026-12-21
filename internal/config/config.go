@@ -249,9 +249,10 @@ type Incremental struct {
 	MaxResponses    int           `koanf:"max_responses" doc:"Incremental responses (HTTP and WebSocket) holding a transaction at once, over every contract; a request beyond it is answered by one result, with the defer and stream directives ignored. Must stay below database.max_conns so other requests still get a connection."`
 }
 
-// Schema is confx.Schema plus function_connections, expose_partitions, domains
-// and single_relations. It repeats the shared fields rather than embedding
-// confx.Schema so composite literals keep naming them directly.
+// Schema is confx.Schema plus function_connections, expose_partitions,
+// domains, single_relations, simple_lists and node_id_fields. It repeats the
+// shared fields rather than embedding confx.Schema so composite literals keep
+// naming them directly.
 type Schema struct {
 	Schemas             []string `koanf:"schemas" doc:"PostgreSQL schemas to expose."`
 	CachePath           string   `koanf:"cache_path" doc:"Boot from this schema cache file instead of introspecting (see pdbq schema dump)."`
@@ -260,6 +261,8 @@ type Schema struct {
 	ExposePartitions    bool     `koanf:"expose_partitions" doc:"Expose the partitions of partitioned tables as tables of their own. Off by default: their rows are reachable through the partitioned parent."`
 	Domains             bool     `koanf:"domains" doc:"Expose each domain over a built-in scalar type as a custom scalar named after it (PostGraphile's behaviour), described by its comment and constraints. Disable to type domain columns and arguments as their base type."`
 	SingleRelations     bool     `koanf:"single_relations" doc:"Expose a backward relation whose foreign key columns are a primary key or unique constraint, so that at most one row references the parent, as a nullable object with a singular name (userProfileByUserId, PostGraphile's behaviour) instead of a connection. Off by default: it changes the relation's field, filter and nested-mutation names."`
+	SimpleLists         bool     `koanf:"simple_lists" doc:"Add a plain list next to every connection of a table's rows (allUsersList, postsByAuthorIdList), taking first, offset, orderBy, distinctOn, filter and condition. Without first a list is cut at limits.max_page_size and reported in the truncated extension. An @list smart comment on a table or foreign key adds the list, @list off leaves it out."`
+	NodeIDFields        bool     `koanf:"node_id_fields" doc:"Add a lookup and update and delete mutations keyed by nodeId for every table with a primary key (userByNodeId, updateUserByNodeId, deleteUserByNodeId). A nodeId of another type is an error."`
 }
 
 // Shared returns the confx.Schema part of s.

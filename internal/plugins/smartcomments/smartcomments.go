@@ -120,6 +120,7 @@ func (p *Plugin) Inflect(kind inflect.Kind, in inflect.Input, next inflect.Next)
 		inflect.KindConditionTypeName,
 		inflect.KindOrderByTypeName, inflect.KindDistinctOnTypeName, inflect.KindCreateMutation, inflect.KindCreateInput,
 		inflect.KindPatchInput, inflect.KindPayloadTypeName, inflect.KindPayloadDeletedNodeID,
+		inflect.KindRowByNodeIDField, inflect.KindUpdateByNodeIDMutation, inflect.KindDeleteByNodeIDMutation,
 		inflect.KindCreateManyMutation, inflect.KindUpdateManyMutation, inflect.KindDeleteManyMutation:
 		in.Table = p.Index().RenamedTable(in.Schema, in.Table)
 	case inflect.KindRowByPKField, inflect.KindRowByUniqueField,
@@ -184,7 +185,7 @@ func (p *Plugin) applyTableOmits(b *schema.Builder, t *introspect.Table) {
 		kept := b.Query.Fields[:0]
 		for _, f := range b.Query.Fields {
 			drop := f.Meta != nil && f.Meta.Table == t &&
-				(f.Meta.Kind == schema.KindConnectionQuery ||
+				(f.Meta.Kind == schema.KindConnectionQuery || f.Meta.Kind == schema.KindListQuery ||
 					(read && f.Meta.Kind == schema.KindRowByKey))
 			if read && f.Meta != nil && f.Meta.Kind == schema.KindFunction && returnsRowsOf(f.Meta.Function, t) {
 				p.log.Warn("smart_comments: function not exposed: it returns rows of a table tagged @omit read",

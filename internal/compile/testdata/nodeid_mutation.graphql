@@ -1,0 +1,8 @@
+mutation {
+  updateUserByNodeId(input: {nodeId: "WyJVc2VyIiwgMV0=", userPatch: {email: "b@example.com"}}) { user { id email } }
+  nested: updateUserByNodeId(input: {nodeId: "WyJVc2VyIiwgMV0=", userPatch: {postsByAuthorId: {create: [{title: "new"}]}}}) { user { id } }
+  deleteUserByNodeId(input: {clientMutationId: "c", nodeId: "WyJVc2VyIiwgMV0="}) { clientMutationId user { id } }
+  updateOther: updateUserByNodeId(input: {nodeId: "WyJQb3N0IiwgMV0=", userPatch: {email: "b@example.com"}}) { user { id } }
+  nestedOther: updateUserByNodeId(input: {nodeId: "WyJQb3N0IiwgMV0=", userPatch: {postsByAuthorId: {create: [{title: "new"}]}}}) { user { id } }
+  deleteOther: deleteUserByNodeId(input: {nodeId: "WyJQb3N0IiwgMV0="}) { user { id } }
+}

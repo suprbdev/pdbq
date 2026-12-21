@@ -486,7 +486,7 @@ func (s *stmt) fkJoinSQL(fk *introspect.ForeignKey, childAlias, parentAlias stri
 func (s *stmt) forwardRelation(meta *schema.FieldMeta, f *ast.Field, parentAlias string, depth int) (string, string, error) {
 	ref := meta.Table
 	if !meta.FK.ReferencesOne() {
-		return s.relationConnection(ref, f, s.fkJoinSQL(meta.FK, parentAlias, "%%ALIAS%%", true), depth)
+		return s.relationRows(meta, f, s.fkJoinSQL(meta.FK, parentAlias, "%%ALIAS%%", true), depth)
 	}
 	return s.relationRow(ref, f, func(alias string) string {
 		return s.fkJoinSQL(meta.FK, parentAlias, alias, true)
@@ -550,8 +550,8 @@ func (s *stmt) compositeReadsTables(comp *introspect.Composite, sel ast.Selectio
 	return false
 }
 
-// backwardRelation compiles a one-to-many field as a nested connection: a
-// lateral join whose subquery aggregates the child connection JSON. A
+// backwardRelation compiles a one-to-many field as a nested connection or
+// list: a lateral join whose subquery aggregates the child rows' JSON. A
 // relation to at most one row (meta.Single) compiles to that row's object.
 func (s *stmt) backwardRelation(meta *schema.FieldMeta, f *ast.Field, parentAlias string, depth int) (string, string, error) {
 	if meta.Single {
@@ -559,14 +559,21 @@ func (s *stmt) backwardRelation(meta *schema.FieldMeta, f *ast.Field, parentAlia
 			return s.fkJoinSQL(meta.FK, alias, parentAlias, false)
 		}, depth)
 	}
-	return s.relationConnection(meta.Table, f, s.fkJoinSQL(meta.FK, "%%ALIAS%%", parentAlias, false), depth)
+	return s.relationRows(meta, f, s.fkJoinSQL(meta.FK, "%%ALIAS%%", parentAlias, false), depth)
 }
 
-// relationConnection compiles a to-many relation over t as a lateral join
-// whose subquery aggregates the connection JSON; cond correlates t's rows
-// (the %%ALIAS%% placeholder) to the current row.
-func (s *stmt) relationConnection(t *introspect.Table, f *ast.Field, cond string, depth int) (string, string, error) {
-	body, err := s.connectionJSON(rowSource{table: t}, f, cond, depth)
+// relationRows compiles a to-many relation over meta.Table as a lateral join
+// whose subquery aggregates the JSON of the connection, or of the plain list
+// (meta.List); cond correlates the table's rows (the %%ALIAS%% placeholder)
+// to the current row.
+func (s *stmt) relationRows(meta *schema.FieldMeta, f *ast.Field, cond string, depth int) (string, string, error) {
+	var body string
+	var err error
+	if meta.List {
+		body, err = s.listJSON(meta.Table, f, cond, depth)
+	} else {
+		body, err = s.connectionJSON(rowSource{table: meta.Table}, f, cond, depth)
+	}
 	if err != nil {
 		return "", "", err
 	}
@@ -578,6 +585,93 @@ func (s *stmt) relationConnection(t *introspect.Table, f *ast.Field, cond string
 // connectionQuery compiles a root Relay connection field.
 func (s *stmt) connectionQuery(meta *schema.FieldMeta, f *ast.Field) (string, error) {
 	return s.connectionJSON(rowSource{table: meta.Table}, f, "", 1)
+}
+
+// pageScan is the paginated scan of a connection or plain list.
+type pageScan struct {
+	src   rowSource
+	alias string
+	plan  pagePlan
+	// limit is the number of rows to read, negative for all of them: the
+	// plan's, plus one for a scan detecting rows after the page.
+	limit    int
+	distinct []string
+	terms    []orderTerm
+	// cols and laterals compile the selection of a row at alias.
+	cols, laterals []string
+}
+
+// scanPage renders p as a SELECT of its cols plus __rn, the position of the
+// row, counted from 1 before OFFSET applies (after it with distinct set).
+// f supplies the filter and condition arguments, and conds renders further
+// conditions. offset is the bound offset, "0" without one.
+func (s *stmt) scanPage(p pageScan, f *ast.Field, conds func() (string, error)) (sql, offset string, err error) {
+	t, alias := p.src.table, p.alias
+	// __rn must number rows in the emitted order, so the window carries the
+	// same ORDER BY as the scan: a bare OVER () is evaluated below the sort
+	// node and would follow plan-dependent scan order instead.
+	//
+	// Under DISTINCT ON the window still numbers pre-distinct rows, leaving
+	// gaps; a wrapper below renumbers the survivors, so the scan emits __rn0.
+	rnName := "__rn"
+	if len(p.distinct) > 0 {
+		rnName = "__rn0"
+	}
+	rn := "row_number() OVER () AS " + rnName
+	if o := s.renderOrder(t, p.terms, alias, p.plan.reversed); o != "" {
+		rn = "row_number() OVER (" + strings.TrimPrefix(o, "\n") + ") AS " + rnName
+	}
+	cond, err := conds()
+	if err != nil {
+		return "", "", err
+	}
+	where, err := s.whereClause(t, f, alias, cond)
+	if err != nil {
+		return "", "", err
+	}
+	order := s.renderOrder(t, p.terms, alias, p.plan.reversed)
+	limit := ""
+	if p.limit >= 0 {
+		limit = "\nLIMIT " + strconv.Itoa(p.limit)
+	}
+	pageOffset, offset := "", "0"
+	if p.plan.hasOffset {
+		offset = s.param(p.plan.offset) + "::bigint"
+		pageOffset = "\nOFFSET " + offset
+	}
+	distinct := ""
+	if len(p.distinct) > 0 {
+		refs := make([]string, len(p.distinct))
+		for i, c := range p.distinct {
+			refs[i] = alias + "." + quoteIdent(c)
+		}
+		distinct = "DISTINCT ON (" + strings.Join(refs, ", ") + ") "
+	}
+	var pageCols []string
+	if len(p.laterals) > 0 && distinct == "" {
+		pageCols = s.pageColumns(t, alias, strings.Join(p.cols, ", ")+joinLaterals(p.laterals))
+	}
+	if len(pageCols) > 0 {
+		refs := make([]string, 0, len(pageCols)+1)
+		for _, c := range pageCols {
+			refs = append(refs, alias+"."+quoteIdent(c))
+		}
+		page := fmt.Sprintf("SELECT %s\nFROM %s AS %s%s%s%s%s",
+			strings.Join(append(refs, rn), ", "), s.from(p.src, alias), alias, where, order, limit, pageOffset)
+		sql = fmt.Sprintf("SELECT %s\nFROM (\n%s\n) AS %s%s",
+			strings.Join(append(p.cols, alias+"."+rnName), ", "), indent(page), alias, joinLaterals(p.laterals))
+	} else {
+		sql = fmt.Sprintf("SELECT %s%s\nFROM %s AS %s%s%s%s%s%s",
+			distinct, strings.Join(append(p.cols, rn), ", "), s.from(p.src, alias), alias,
+			joinLaterals(p.laterals), where, order, limit, pageOffset)
+	}
+	if len(p.distinct) > 0 {
+		// Renumber the distinct survivors so offset cursors stay dense.
+		w := s.alias("d")
+		sql = fmt.Sprintf("SELECT %s.*, row_number() OVER (ORDER BY %s.__rn0) AS __rn\nFROM (\n%s\n) AS %s",
+			w, w, indent(sql), w)
+	}
+	return sql, offset, nil
 }
 
 // connectionJSON compiles a Relay connection selection into a complete
@@ -695,91 +789,37 @@ func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, dep
 	if src.call == "" {
 		terms = reorderForDistinct(s.orderTerms(t, f, alias), dcols)
 	}
-	// __rn must number rows in the emitted order, so the window carries the
-	// same ORDER BY as the scan: a bare OVER () is evaluated below the sort
-	// node and would follow plan-dependent scan order instead.
-	//
-	// Under DISTINCT ON the window still numbers pre-distinct rows, leaving
-	// gaps; a wrapper below renumbers the survivors, so the scan emits __rn0.
-	rnName := "__rn"
-	if len(dcols) > 0 {
-		rnName = "__rn0"
+	limit := plan.limit
+	if probe && limit >= 0 {
+		limit++
 	}
-	rn := "row_number() OVER () AS " + rnName
-	if o := s.renderOrder(t, terms, alias, plan.reversed); o != "" {
-		rn = "row_number() OVER (" + strings.TrimPrefix(o, "\n") + ") AS " + rnName
-	}
-	conds := []string{}
-	if extraCond != "" {
-		conds = append(conds, strings.ReplaceAll(extraCond, "%%ALIAS%%", alias))
-	}
-	if plan.predKeyset && plan.hasAfter {
-		vals, err := s.anchorVals(t, terms, plan.afterKeys)
-		if err != nil {
-			return "", err
+	trimParam := "" // placeholder trimming the +1 detection row (probe)
+	inner, offsetExpr, err := s.scanPage(pageScan{
+		src: src, alias: alias, plan: plan, limit: limit, distinct: dcols,
+		terms: terms, cols: selectCols, laterals: innerLaterals,
+	}, f, func() (string, error) {
+		conds := []string{}
+		if extraCond != "" {
+			conds = append(conds, strings.ReplaceAll(extraCond, "%%ALIAS%%", alias))
 		}
-		conds = append(conds, s.keysetPredicate(alias, vals, terms, t, false))
-	}
-	if plan.predKeyset && plan.hasBefore {
-		vals, err := s.anchorVals(t, terms, plan.beforeKeys)
-		if err != nil {
-			return "", err
+		if plan.predKeyset && plan.hasAfter {
+			vals, err := s.anchorVals(t, terms, plan.afterKeys)
+			if err != nil {
+				return "", err
+			}
+			conds = append(conds, s.keysetPredicate(alias, vals, terms, t, false))
 		}
-		conds = append(conds, s.keysetPredicate(alias, vals, terms, t, true))
-	}
-	where, err := s.whereClause(t, f, alias, strings.Join(conds, " AND "))
+		if plan.predKeyset && plan.hasBefore {
+			vals, err := s.anchorVals(t, terms, plan.beforeKeys)
+			if err != nil {
+				return "", err
+			}
+			conds = append(conds, s.keysetPredicate(alias, vals, terms, t, true))
+		}
+		return strings.Join(conds, " AND "), nil
+	})
 	if err != nil {
 		return "", err
-	}
-	order := s.renderOrder(t, terms, alias, plan.reversed)
-	limit := ""
-	trimParam := "" // placeholder trimming the +1 detection row (probe)
-	if plan.limit >= 0 {
-		if probe {
-			limit = "\nLIMIT " + strconv.Itoa(plan.limit+1)
-		} else {
-			limit = "\nLIMIT " + strconv.Itoa(plan.limit)
-		}
-	}
-	pageOffset, offsetExpr := "", "0"
-	if plan.hasOffset {
-		offsetExpr = s.param(plan.offset) + "::bigint"
-		pageOffset = "\nOFFSET " + offsetExpr
-	}
-	distinct := ""
-	if len(dcols) > 0 {
-		refs := make([]string, len(dcols))
-		for i, c := range dcols {
-			refs[i] = alias + "." + quoteIdent(c)
-		}
-		distinct = "DISTINCT ON (" + strings.Join(refs, ", ") + ") "
-	}
-	var pageCols []string
-	if len(innerLaterals) > 0 && distinct == "" {
-		pageCols = s.pageColumns(t, alias, strings.Join(selectCols, ", ")+joinLaterals(innerLaterals))
-	}
-	var inner string
-	if len(pageCols) > 0 {
-		refs := make([]string, 0, len(pageCols)+1)
-		for _, c := range pageCols {
-			refs = append(refs, alias+"."+quoteIdent(c))
-		}
-		page := fmt.Sprintf("SELECT %s\nFROM %s AS %s%s%s%s%s",
-			strings.Join(append(refs, rn), ", "), s.from(src, alias), alias, where, order, limit, pageOffset)
-		selectCols = append(selectCols, alias+"."+rnName)
-		inner = fmt.Sprintf("SELECT %s\nFROM (\n%s\n) AS %s%s",
-			strings.Join(selectCols, ", "), indent(page), alias, joinLaterals(innerLaterals))
-	} else {
-		selectCols = append(selectCols, rn)
-		inner = fmt.Sprintf("SELECT %s%s\nFROM %s AS %s%s%s%s%s%s",
-			distinct, strings.Join(selectCols, ", "), s.from(src, alias), alias,
-			joinLaterals(innerLaterals), where, order, limit, pageOffset)
-	}
-	if len(dcols) > 0 {
-		// Renumber the distinct survivors so offset cursors stay dense.
-		w := s.alias("d")
-		inner = fmt.Sprintf("SELECT %s.*, row_number() OVER (ORDER BY %s.__rn0) AS __rn\nFROM (\n%s\n) AS %s",
-			w, w, indent(inner), w)
 	}
 
 	sub := s.alias("s")
