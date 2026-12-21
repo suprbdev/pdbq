@@ -33,6 +33,12 @@ becomes the release notes of the next tag.
   has no relational aggregates, and the cost estimate counts it as one row. See
   [Relations to a single row](docs/filtering.md#relations-to-a-single-row).
 
+### Fixed
+
+- Smart comments on constraints that share a name across tables of one schema
+  apply to their own table only. The tags of one table used to replace the
+  others', which usually failed the schema build with a relation name conflict.
+
 ### Documentation
 
 - `docs/migrating-from-postgraphile.md` lists the single-object backward

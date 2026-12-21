@@ -236,6 +236,26 @@ func TestFieldNameOnForeignKey(t *testing.T) {
 	rejectSDL(t, sdl, "userByAuthorId: User", "postsByAuthorId")
 }
 
+func TestForeignKeyNameSharedByTables(t *testing.T) {
+	built := build(t, func(c *introspect.Catalog) {
+		for table, comment := range map[string]string{
+			"posts":  "@fieldName writer\n@foreignFieldName authored",
+			"places": "@fieldName keeper\n@foreignFieldName venues",
+		} {
+			for _, fk := range c.Table("public", table).ForeignKeys {
+				if fk.RefTable == "users" {
+					fk.Name, fk.Comment = "user_fk", comment
+				}
+			}
+		}
+	}, advancedfilters.New(advancedfilters.DefaultSettings()))
+	user := sdlBlock(t, built.SDL, "type User implements Node {")
+	wantSDL(t, user, "authored(", "venues(")
+	wantSDL(t, sdlBlock(t, built.SDL, "type Post implements Node {"), "writer: User")
+	wantSDL(t, sdlBlock(t, built.SDL, "type Place implements Node {"), "keeper: User")
+	wantSDL(t, built.SDL, "authored: PostToManyFilter", "venues: PlaceToManyFilter")
+}
+
 func TestOmitManyOnForeignKey(t *testing.T) {
 	built := build(t, func(c *introspect.Catalog) {
 		c.Table("public", "posts").ForeignKeys[0].Comment = "@omit many"

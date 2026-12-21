@@ -1000,7 +1000,7 @@ func (b *Builder) ForwardRelationName(t *introspect.Table, fk *introspect.Foreig
 	}
 	return b.Inflect(kind, inflect.Input{
 		Schema: t.Schema, Table: fk.RefTable, Column: fk.Columns[0], Columns: fk.Columns,
-		Constraint: fk.Name,
+		Constraint: fk.Name, ConstraintSchema: t.Schema, ConstraintTable: t.Name,
 	})
 }
 
@@ -1021,7 +1021,7 @@ func (b *Builder) BackwardRelation(child *introspect.Table, fk *introspect.Forei
 	}
 	return b.Inflect(kind, inflect.Input{
 		Schema: child.Schema, Table: child.Name, Columns: fk.Columns,
-		Constraint: fk.Name,
+		Constraint: fk.Name, ConstraintSchema: child.Schema, ConstraintTable: child.Name,
 	}), single
 }
 
