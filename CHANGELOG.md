@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-21
+
 ### Added
 
 - `transactions.parallel_fields`: run up to that many root fields of a query at
