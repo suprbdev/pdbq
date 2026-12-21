@@ -206,6 +206,13 @@ claims:
   # Setting that receives every claim as one JSON object ('{}' without credentials), e.g. request.jwt.claims (PostgREST's: current_setting('request.jwt.claims', true)::json->>'sub'). Empty sets none.
   json_setting: ""
 
+# Transaction-local settings applied to every request besides the claims, e.g. app.locale from an x-locale header.
+request_settings:
+  # Request header to setting, e.g. {x-locale: app.locale, x-timezone: timezone}, read with current_setting('app.locale', true). Only listed headers are read; a missing or empty one sets nothing. Values are untrusted client input: never base a policy on them. Targets are dotted names outside claims.prefix and claims.json_setting, or application_name, default_text_search_config, lc_monetary, lc_numeric, lc_time or timezone.
+  headers: {}
+  # Setting to fixed value applied to every request, e.g. {app.media_url: 'https://media.example.com'}. Same target names as headers.
+  static: {}
+
 transactions:
   # Transaction isolation level: read_committed, repeatable_read, serializable.
   isolation: "read_committed"

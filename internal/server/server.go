@@ -396,6 +396,7 @@ func (s *Server) handleGraphQL(w http.ResponseWriter, r *http.Request) {
 		OperationName:    req.OperationName,
 		Variables:        req.Variables,
 		Claims:           claims,
+		Settings:         s.cfg.RequestSettings.FromRequest(r),
 		Role:             role,
 		PartialMutations: req.partialMutations(),
 	}

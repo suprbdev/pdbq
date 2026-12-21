@@ -40,6 +40,7 @@ type Config struct {
 	Auth             Auth             `koanf:"auth"`
 	Roles            Roles            `koanf:"roles"`
 	Claims           Claims           `koanf:"claims"`
+	RequestSettings  RequestSettings  `koanf:"request_settings" doc:"Transaction-local settings applied to every request besides the claims, e.g. app.locale from an x-locale header."`
 	TX               TX               `koanf:"transactions"`
 	Watch            Watch            `koanf:"watch"`
 	Errors           Errors           `koanf:"errors"`
@@ -66,6 +67,8 @@ type (
 	Log      = confx.Log
 	Metrics  = confx.Metrics
 	Contract = confx.Contract
+
+	RequestSettings = confx.RequestSettings
 
 	// Aggregates is the aggregates section: the aggregates plugin's
 	// settings.
@@ -414,6 +417,7 @@ func (c *Config) Validate() error {
 	errs = append(errs, confx.ValidateDatabase(c.Database)...)
 	errs = append(errs, confx.ValidateErrors(c.Errors)...)
 	errs = append(errs, confx.ValidateIdentity(c.Auth, c.Roles, c.Claims)...)
+	errs = append(errs, confx.ValidateRequestSettings(c.RequestSettings, c.Claims)...)
 	errs = append(errs, confx.ValidateTX(confx.TX{Isolation: c.TX.Isolation, MaxRetries: c.TX.MaxRetries})...)
 	if c.TX.Partial.MaxItems < 1 {
 		errs = append(errs, "transactions.partial.max_items must be >= 1")

@@ -26,6 +26,13 @@ $$;
 CREATE FUNCTION idt.idt_many() RETURNS integer STABLE LANGUAGE sql AS $$
     SELECT (SELECT n FROM generate_series(1, 2) AS n)
 $$;
+CREATE FUNCTION idt.idt_settings() RETURNS text STABLE LANGUAGE sql AS $$
+    SELECT concat_ws('|', current_user, coalesce(current_setting('app.locale', true), ''),
+        current_setting('timezone'), current_setting('app.media_url', true))
+$$;
+CREATE FUNCTION idt.idt_set_mutation() RETURNS text VOLATILE LANGUAGE sql AS $$
+    SELECT idt.idt_settings()
+$$;
 GRANT USAGE ON SCHEMA idt TO anonymous, app_user;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA idt TO anonymous, app_user;
 `

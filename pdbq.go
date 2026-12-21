@@ -429,6 +429,7 @@ func (a *App) executor(built *schema.Built, instruments *exec.Metrics) *exec.Exe
 		Isolation:                  iso,
 		ClaimsPrefix:               a.Config.Claims.Prefix,
 		ClaimsJSONSetting:          a.Config.Claims.JSONSetting,
+		Settings:                   a.Config.RequestSettings.Static,
 		DevErrors:                  a.Config.Errors.Detail == "dev",
 		StrictErrors:               a.Config.Errors.Detail == "strict",
 		DisableIntrospection:       !a.Config.Server.Introspection,
@@ -510,7 +511,8 @@ func (a *App) Query(ctx context.Context, query string, vars map[string]any, oper
 // req's identity: req.Role ("" keeps the connection role) is set with SET
 // LOCAL ROLE and req.Claims are applied through claims.prefix and
 // claims.json_setting, as for an HTTP request; roles.allowed does not
-// apply. The role must pass pgexec.ValidRole.
+// apply. request_settings.static applies too, and req.Settings stands in for
+// the headers of request_settings.headers. The role must pass pgexec.ValidRole.
 func (a *App) Execute(ctx context.Context, req exec.Request) (*exec.Result, error) {
 	if a.mintErr != nil {
 		return nil, a.mintErr

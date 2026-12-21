@@ -185,7 +185,8 @@ claims in transaction-local settings readable with `current_setting(...)`,
 | `--jwt-token-identifier` | `auth.mint_type` |
 | `--default-role` | `roles.anonymous` for requests without a token, `roles.default` for tokens without a role claim |
 | `pgSettings` function (claims as settings) | `claims.prefix` (default `jwt.claims`) |
-| `pgSettings` function (anything else) | no equivalent; use `auth.mode: headers` behind a gateway, or a `RequestHook` Go plugin |
+| `pgSettings` function (request headers, fixed values) | `request_settings.headers`, `request_settings.static` ([rls.md](rls.md#request-settings)) |
+| `pgSettings` function (computed values) | a `RequestHook` Go plugin adding to `op.Settings` ([plugins.md](plugins.md)) |
 
 Differences to plan for:
 

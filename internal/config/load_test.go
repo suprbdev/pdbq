@@ -242,3 +242,38 @@ func TestExampleYAMLLoadsStrictly(t *testing.T) {
 		t.Errorf("reference config does not load the defaults: %+v", cfg)
 	}
 }
+
+func TestRequestSettings(t *testing.T) {
+	t.Setenv("PDBQ_REQUEST__SETTINGS_STATIC_APP_MEDIA__URL", "https://env.example.com")
+	base := "auth: {mode: none}\nroles: {anonymous: anonymous}\n"
+	cfg, err := Load(writeConfig(t, base+`
+request_settings:
+  headers:
+    x-locale: app.locale
+    x-timezone: timezone
+  static:
+    app.media_url: https://media.example.com
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := cfg.RequestSettings.Headers; len(h) != 2 || h["x-locale"] != "app.locale" || h["x-timezone"] != "timezone" {
+		t.Errorf("headers = %v", h)
+	}
+	if s := cfg.RequestSettings.Static; len(s) != 1 || s["app.media_url"] != "https://env.example.com" {
+		t.Errorf("static = %v, want the environment's value", s)
+	}
+	wantLoadError(t, writeConfig(t, base+`
+claims: {prefix: app.claims, json_setting: request.jwt.claims}
+request_settings:
+  headers: {x-role: role, x-user: app.claims.user_id, x-claims: request.jwt.claims, x-path: search_path}
+  static: {statement_timeout: "0", row_security: "off", session_authorization: postgres}
+`),
+		`request_settings.headers.x-role: setting "role" is not allowed`,
+		`request_settings.headers.x-user: setting "app.claims.user_id" is not allowed`,
+		`request_settings.headers.x-claims: setting "request.jwt.claims" is not allowed`,
+		`request_settings.headers.x-path: setting "search_path" is not allowed`,
+		`request_settings.static.statement_timeout: setting "statement_timeout" is not allowed`,
+		`request_settings.static.row_security: setting "row_security" is not allowed`,
+		`request_settings.static.session_authorization: setting "session_authorization" is not allowed`)
+}
