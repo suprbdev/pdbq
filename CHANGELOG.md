@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-21
+
 ### Fixed
 
 - `pdbq serve` sets `GOMAXPROCS` to 1 under a CPU limit of one CPU or less
