@@ -474,22 +474,37 @@ func (s *stmt) forwardRelation(meta *schema.FieldMeta, f *ast.Field, parentAlias
 	if !meta.FK.ReferencesOne() {
 		return s.relationConnection(ref, f, s.fkJoinSQL(meta.FK, parentAlias, "%%ALIAS%%", true), depth)
 	}
+	return s.relationRow(ref, f, func(alias string) string {
+		return s.fkJoinSQL(meta.FK, parentAlias, alias, true)
+	}, depth)
+}
+
+// relationRow compiles a to-one relation over t as a lateral join fetching
+// the related row's JSON; join renders the predicate correlating the row at
+// the given alias to the current row.
+func (s *stmt) relationRow(t *introspect.Table, f *ast.Field, join func(alias string) string, depth int) (string, string, error) {
 	alias := s.alias("t")
-	jsonExpr, laterals, err := s.rowJSON(ref, f.SelectionSet, alias, depth)
+	jsonExpr, laterals, err := s.rowJSON(t, f.SelectionSet, alias, depth)
 	if err != nil {
 		return "", "", err
 	}
 	latAlias := s.alias("l")
 	lat := fmt.Sprintf("LEFT JOIN LATERAL (\n%s\n) AS %s ON true",
 		indent(fmt.Sprintf("SELECT %s AS data\nFROM %s AS %s%s\nWHERE %s\nLIMIT 1",
-			jsonExpr, s.sourceRef(ref, alias), alias, joinLaterals(laterals), s.fkJoinSQL(meta.FK, parentAlias, alias, true))),
+			jsonExpr, s.sourceRef(t, alias), alias, joinLaterals(laterals), join(alias))),
 		latAlias)
 	return latAlias + ".data", lat, nil
 }
 
 // backwardRelation compiles a one-to-many field as a nested connection: a
-// lateral join whose subquery aggregates the child connection JSON.
+// lateral join whose subquery aggregates the child connection JSON. A
+// relation to at most one row (meta.Single) compiles to that row's object.
 func (s *stmt) backwardRelation(meta *schema.FieldMeta, f *ast.Field, parentAlias string, depth int) (string, string, error) {
+	if meta.Single {
+		return s.relationRow(meta.Table, f, func(alias string) string {
+			return s.fkJoinSQL(meta.FK, alias, parentAlias, false)
+		}, depth)
+	}
 	return s.relationConnection(meta.Table, f, s.fkJoinSQL(meta.FK, "%%ALIAS%%", parentAlias, false), depth)
 }
 

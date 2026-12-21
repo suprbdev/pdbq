@@ -132,6 +132,8 @@ schema:
   expose_partitions: false
   # Expose each domain over a built-in scalar type as a custom scalar named after it (PostGraphile's behaviour), described by its comment and constraints. Disable to type domain columns and arguments as their base type.
   domains: true
+  # Expose a backward relation whose foreign key columns are a primary key or unique constraint, so that at most one row references the parent, as a nullable object with a singular name (userProfileByUserId, PostGraphile's behaviour) instead of a connection. Off by default: it changes the relation's field, filter and nested-mutation names.
+  single_relations: false
 
 filters:
   # Only allow filtering on columns covered by an index (default policy).

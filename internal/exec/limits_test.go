@@ -225,6 +225,32 @@ func TestCostMultiplierLowersRecursiveEstimate(t *testing.T) {
 	}
 }
 
+// TestCostSingleRelation checks that a backward relation over a unique
+// foreign key costs like a to-one relation with schema.single_relations: its
+// selection counts once instead of once per row of a page, and so do the
+// aggregates compared under its filter.
+func TestCostSingleRelation(t *testing.T) {
+	uniqueAuthor := func() *introspect.Catalog {
+		cat := testutil.FixtureCatalog()
+		posts := cat.Table("public", "posts")
+		posts.Uniques = append(posts.Uniques, &introspect.Constraint{Name: "posts_author_id_key", Columns: []string{"author_id"}})
+		return cat
+	}
+	for _, tc := range []struct {
+		single bool
+		query  string
+		want   int
+	}{
+		{false, `{ userById(id: 1) { postsByAuthorId { nodes { title } } } }`, 202},
+		{true, `{ userById(id: 1) { postByAuthorId { title } } }`, 3},
+		{true, `{ allUsers(first: 1, filter: {postByAuthorId: {commentsByPostId: {aggregates: {max: {id: {lessThan: 2}}}}}}) { totalCount } }`, 12},
+	} {
+		if got := aggregateCostFor(t, uniqueAuthor(), tc.single, tc.query); got != tc.want {
+			t.Errorf("cost(%s) = %d, want %d", tc.query, got, tc.want)
+		}
+	}
+}
+
 func TestCostMultiplierNeverRaisesCost(t *testing.T) {
 	// A query asking for fewer rows than the declared average fan-out must be
 	// charged the smaller requested page, not the average.
@@ -270,7 +296,14 @@ func enabledAggregates() aggregates.Settings {
 // plugin enabled.
 func aggregateCost(t *testing.T, query string) int {
 	t.Helper()
-	b := schema.New(testutil.FixtureCatalog(), inflect.Default, schema.Options{FilterIndexedOnly: true})
+	return aggregateCostFor(t, testutil.FixtureCatalog(), false, query)
+}
+
+// aggregateCostFor is aggregateCost against a caller-supplied catalog, with
+// schema.single_relations set to single.
+func aggregateCostFor(t *testing.T, cat *introspect.Catalog, single bool, query string) int {
+	t.Helper()
+	b := schema.New(cat, inflect.Default, schema.Options{FilterIndexedOnly: true, SingleRelations: single})
 	if err := advancedfilters.New(advancedfilters.DefaultSettings()).TransformSchema(context.Background(), b); err != nil {
 		t.Fatal(err)
 	}

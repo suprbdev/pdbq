@@ -224,6 +224,22 @@ func TestExposePartitionsFromEnv(t *testing.T) {
 	}
 }
 
+func TestSingleRelationsFromEnv(t *testing.T) {
+	if DefaultConfig().Schema.SingleRelations {
+		t.Fatal("schema.single_relations defaults to true, want false")
+	}
+	t.Setenv("PDBQ_SCHEMA_SINGLE__RELATIONS", "true")
+	t.Setenv("PDBQ_AUTH_MODE", "none")
+	t.Setenv("PDBQ_ROLES_SWITCH", "false")
+	cfg, err := Load("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Schema.SingleRelations {
+		t.Error("PDBQ_SCHEMA_SINGLE__RELATIONS did not set schema.single_relations")
+	}
+}
+
 func TestExampleYAMLCoversEverything(t *testing.T) {
 	out := ExampleYAML()
 	for _, key := range []string{

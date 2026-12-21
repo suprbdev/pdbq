@@ -18,6 +18,7 @@ import (
 	"github.com/suprbdev/pdbcore/smarttags"
 	"github.com/suprbdev/pdbq/internal/contribtype"
 	"github.com/suprbdev/pdbq/internal/inflect"
+	"github.com/suprbdev/pdbq/internal/omit"
 )
 
 // catalogHasSpatial reports whether any column, composite attribute, or
@@ -70,6 +71,10 @@ type Options struct {
 	// scalar type (schema.domains), as PostGraphile does; otherwise
 	// domains take their base type's GraphQL type.
 	DomainScalars bool
+	// SingleRelations exposes a backward relation whose foreign key columns
+	// are a primary key or unique constraint as a nullable object instead
+	// of a connection (schema.single_relations), as PostGraphile does.
+	SingleRelations bool
 	// Subscriptions declares the Subscription root with PostGraphile's
 	// simple listen subscription (subscriptions.enabled). Without it the
 	// schema has no Subscription type.
@@ -836,7 +841,8 @@ func (b *Builder) addRelations(t *introspect.Table) {
 			b.addRelationField(obj, f, "fieldName")
 		}
 	}
-	// Backward: FKs on other tables pointing at t (one-to-many).
+	// Backward: FKs on other tables pointing at t (one-to-many, or one-to-one
+	// over a unique key).
 	for _, other := range b.Catalog.Tables {
 		for _, fk := range other.ForeignKeys {
 			if fk.RefSchema != t.Schema || fk.RefTable != t.Name {
@@ -845,10 +851,15 @@ func (b *Builder) addRelations(t *introspect.Table) {
 			if _, ok := b.TypeForTable[tableKey(other.Schema, other.Name)]; !ok {
 				continue
 			}
-			name := b.Inflect(inflect.KindRelationBackward, inflect.Input{
-				Schema: other.Schema, Table: other.Name, Columns: fk.Columns,
-				Constraint: fk.Name,
-			})
+			name, single := b.BackwardRelation(other, fk)
+			if single {
+				b.addRelationField(obj, &Field{
+					Name: name,
+					Type: b.TypeForTable[tableKey(other.Schema, other.Name)],
+					Meta: &FieldMeta{Kind: KindRelationBackward, Table: other, FK: fk, Single: true},
+				}, "foreignFieldName")
+				continue
+			}
 			b.addRelationField(obj, &Field{
 				Name: name,
 				Type: b.ensureConnection(other) + "!",
@@ -985,6 +996,41 @@ func (b *Builder) ForwardRelationName(t *introspect.Table, fk *introspect.Foreig
 	return b.Inflect(kind, inflect.Input{
 		Schema: t.Schema, Table: fk.RefTable, Column: fk.Columns[0], Columns: fk.Columns,
 		Constraint: fk.Name,
+	})
+}
+
+// BackwardRelation returns the name of the relation field following fk from
+// the referenced table back to child, and whether that field is a single
+// object: Options.SingleRelations is set and fk's columns are those of a
+// primary key or unique constraint of child, so at most one row references a
+// parent. Temporal keys and PERIOD foreign keys never qualify. The name is
+// inflected as [inflect.KindRelationBackwardOne] for a single object and as
+// [inflect.KindRelationBackward] for a connection. SchemaHook plugins adding
+// surface keyed by the relation use it so their names line up with the
+// selection field.
+func (b *Builder) BackwardRelation(child *introspect.Table, fk *introspect.ForeignKey) (name string, single bool) {
+	kind := inflect.KindRelationBackward
+	single = b.Options.SingleRelations && !fk.Period && uniqueOver(child, fk.Columns)
+	if single {
+		kind = inflect.KindRelationBackwardOne
+	}
+	return b.Inflect(kind, inflect.Input{
+		Schema: child.Schema, Table: child.Name, Columns: fk.Columns,
+		Constraint: fk.Name,
+	}), single
+}
+
+// uniqueOver reports whether cols are, in any order, the columns of a plain
+// primary key or unique constraint of t, including one dropped because it
+// has a hidden column.
+func uniqueOver(t *introspect.Table, cols []string) bool {
+	keys := omit.HiddenRowKeys(t)
+	for _, con := range t.RowKeys() {
+		keys = append(keys, con.Columns)
+	}
+	want := slices.Sorted(slices.Values(cols))
+	return slices.ContainsFunc(keys, func(key []string) bool {
+		return slices.Equal(slices.Sorted(slices.Values(key)), want)
 	})
 }
 

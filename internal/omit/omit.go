@@ -117,6 +117,24 @@ func HiddenKey(t *introspect.Table, cols []string) bool {
 	return false
 }
 
+// HiddenKeyIndexPrefix starts the name of the synthetic index that stands
+// for a primary key or unique constraint the smart_comments plugin dropped
+// because of a hidden column (see [HiddenKey]).
+const HiddenKeyIndexPrefix = "@omit "
+
+// HiddenRowKeys returns the columns of each plain (not temporal) key of t
+// dropped because of a hidden column. The rows are still unique by them, but
+// no surface may be keyed by them.
+func HiddenRowKeys(t *introspect.Table) [][]string {
+	var out [][]string
+	for _, ix := range t.Indexes {
+		if ix.Unique && strings.HasPrefix(ix.Name, HiddenKeyIndexPrefix) {
+			out = append(out, ix.Columns)
+		}
+	}
+	return out
+}
+
 // Table reports whether table t is hidden from action a.
 func Table(t *introspect.Table, a Action) bool {
 	return t != nil && Hides(t.Comment, a)

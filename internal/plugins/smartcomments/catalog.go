@@ -110,13 +110,14 @@ func (p *Plugin) hideKeys(t *introspect.Table) {
 
 // keepIndexed records a synthetic index over the columns of key, which
 // [introspect.Table.IndexedColumns] counted through the key itself, so
-// filters.indexed_only keeps admitting them once the key is dropped.
+// filters.indexed_only keeps admitting them once the key is dropped and
+// [omit.HiddenRowKeys] still finds the key.
 func keepIndexed(t *introspect.Table, key *introspect.Constraint) {
-	if len(key.Columns) == 0 || t.IndexedColumns()[key.Columns[0]] {
+	if len(key.Columns) == 0 {
 		return
 	}
 	t.Indexes = append(t.Indexes, &introspect.Index{
-		Name: "@omit " + key.Name, Columns: key.Columns, Unique: true, Method: "btree",
+		Name: omit.HiddenKeyIndexPrefix + key.Name, Columns: key.Columns, Unique: key.RowKey(), Method: "btree",
 	})
 }
 

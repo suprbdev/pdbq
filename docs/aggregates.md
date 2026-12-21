@@ -209,7 +209,8 @@ last. The related table's aggregated columns are its orderable columns,
 those behind its own `orderBy` values, so `filters.indexed_only` and column
 `@omit order` apply as in advanced_filters. On the foreign key, `@omit order`
 and `@omit many` skip the relation, as does `@omit many` on the referencing
-table. In advanced_filters' `relations_opt_in`
+table. A relation to a single row (`schema.single_relations`) has no
+aggregate values. In advanced_filters' `relations_opt_in`
 mode, only keys tagged `@sortable` get values.
 
 Keyset cursors over a floating-point aggregate (`sum`, `average`,
