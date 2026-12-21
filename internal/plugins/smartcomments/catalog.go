@@ -67,7 +67,7 @@ func (p *Plugin) syntheticConstraintComments(t *introspect.Table) {
 		if fk.Comment != "" || !strings.HasPrefix(fk.Name, "@foreignKey") {
 			continue
 		}
-		fk.Comment = renderTags(p.Index().Constraint(t.Schema, fk.Name))
+		fk.Comment = renderTags(p.Index().Constraint(t.Schema, t.Name, fk.Name))
 	}
 }
 

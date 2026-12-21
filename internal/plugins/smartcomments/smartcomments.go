@@ -103,12 +103,12 @@ func tableKey(schema, name string) string { return schema + "." + name }
 func (p *Plugin) Inflect(kind inflect.Kind, in inflect.Input, next inflect.Next) string {
 	switch kind {
 	case inflect.KindRelationForward, inflect.KindRelationForwardMany:
-		if name := p.Index().Constraint(in.Schema, in.Constraint).First("fieldName"); name != "" {
+		if name := p.Index().Constraint(in.ConstraintSchema, in.ConstraintTable, in.Constraint).First("fieldName"); name != "" {
 			return name
 		}
 		in.Table = p.Index().RenamedTable(in.Schema, in.Table)
 	case inflect.KindRelationBackward, inflect.KindRelationBackwardOne:
-		if name := p.Index().Constraint(in.Schema, in.Constraint).First("foreignFieldName"); name != "" {
+		if name := p.Index().Constraint(in.ConstraintSchema, in.ConstraintTable, in.Constraint).First("foreignFieldName"); name != "" {
 			return name
 		}
 		// in.Table/in.Columns identify the child table here.
