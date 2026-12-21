@@ -111,7 +111,8 @@ truncating the query string in intermediary log formats.
   `database.statement_timeout` (default 25s, below the 30s
   `server.request_timeout`) backstops runaway queries.
 - Resource limits: `database.max_conns` bounds the pool; each request uses
-  at most one connection.
+  one connection, more with `transactions.parallel_fields`. See
+  [Performance tuning](#performance-tuning) for its size.
 - If you enable `metrics.enabled`, set `metrics.addr` (e.g. `:9090`) to a
   port only your Prometheus can reach: the endpoint is unauthenticated, and
   its route and error counts describe your traffic.
@@ -195,6 +196,26 @@ the authenticated subject gives fairer budgets than IP alone.
 
 ## Performance tuning
 
+- **Connection pool (`database.max_conns`).** The pool, not the CPU of
+  pdbq, limits most deployments: each running request holds a connection, and
+  the default of 10 keeps at most 10 database cores busy per instance. Size it
+  from the database:
+  - Count connections across all replicas: the pool size times the number of
+    pdbq instances. Aim for one to two per database core (vCPU). Beyond that,
+    queries mostly wait for each other inside the database.
+  - Stay below `max_connections` less its reserved connections and what other
+    clients use. pdbq logs the pool size and those limits at startup, and warns
+    when the pool is larger than the server or the login role allows.
+  - Check under real traffic. `pdbq_db_pool_empty_acquire_wait_seconds_total`
+    rising while the database has idle CPU means the pool is too small. A busy
+    database means it is large enough: a larger pool then adds only
+    contention.
+  - CPU for pdbq itself helps up to about 4 CPUs with light queries (rows by
+    key, short lists). Queries that keep the database busy do not get faster
+    with more.
+  - [`transactions.parallel_fields`](#parallel-root-fields) lets one request
+    hold up to that many connections, and `incremental.max_responses` keeps
+    connections for deferred payloads; count both in.
 - **`GOMAXPROCS` and container CPU limits.** In containers with a cgroup CPU
   quota (Kubernetes `limits.cpu`, Docker `--cpus`), Go 1.25+ sets `GOMAXPROCS`
   to the quota rounded up, but never below 2. At one CPU or less, `pdbq serve`

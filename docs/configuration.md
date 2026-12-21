@@ -45,7 +45,7 @@ same names: `limits.*` (`max_body_bytes`, `max_depth`, `max_cost`,
 | Key | Default | Notes |
 |---|---|---|
 | `database.url` | — | required |
-| `database.max_conns` | 10 | maximum pooled connections; `0` uses the pgx pool default, negative is an error |
+| `database.max_conns` | 10 | maximum pooled connections; `0` uses the pgx pool default, negative is an error. Size it from the database ([deployment.md](deployment.md#performance-tuning)) |
 | `database.connect_timeout` | `10s` | timeout for establishing a connection; must be positive |
 | `database.statement_timeout` | `25s` | per-statement timeout on every request (`0` disables); kept below `server.request_timeout` so a slow statement fails with SQLSTATE `57014` (code `pg:57014`) before the request is cut off |
 | `server.addr` | `:8080` | |
