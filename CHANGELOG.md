@@ -40,6 +40,20 @@ becomes the release notes of the next tag.
   has no relational aggregates, and the cost estimate counts it as one row. See
   [Relations to a single row](docs/filtering.md#relations-to-a-single-row).
 
+- `@behavior +filterBy` and `+orderBy` (PostGraphile V5) opt a foreign key or
+  computed column in under `advanced_filters.relations_opt_in` /
+  `computed_opt_in`, as `@filterable` and `@sortable` do. They no longer log an
+  "unknown token" warning.
+- `@enumName` (PostGraphile V5) gives the exact type name of an `@enum` table's
+  enum, in preference to `@name`.
+
+### Changed
+
+- `@behavior -*` (PostGraphile V5) is a bare `@omit`: it hides the table,
+  column, constraint or function, which used to be exposed with a warning.
+  Later `+` tokens do not re-enable parts of the object and are logged as
+  ignored.
+
 ### Fixed
 
 - Smart comments on constraints that share a name across tables of one schema

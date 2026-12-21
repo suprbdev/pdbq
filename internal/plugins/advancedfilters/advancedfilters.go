@@ -110,11 +110,12 @@ func New(s Settings) *Plugin {
 
 // filterOmits reports which halves of the filter surface a smart comment
 // removes, honoring the opt-in mode, where the filter half needs
-// @filterable and the order half @sortable.
+// @filterable and the order half @sortable, or their @behavior spellings
+// +filterBy and +orderBy.
 func filterOmits(comment string, optIn bool) (skipFilter, skipOrder bool) {
 	tags, _ := smarttags.Parse(comment)
-	skipFilter = optIn && !tags.Has("filterable") || omit.Hides(comment, omit.Filter)
-	skipOrder = optIn && !tags.Has("sortable") || omit.Hides(comment, omit.Order)
+	skipFilter = optIn && !tags.Filterable() || omit.Hides(comment, omit.Filter)
+	skipOrder = optIn && !tags.Sortable() || omit.Hides(comment, omit.Order)
 	return skipFilter, skipOrder
 }
 

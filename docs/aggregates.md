@@ -211,7 +211,7 @@ those behind its own `orderBy` values, so `filters.indexed_only` and column
 and `@omit many` skip the relation, as does `@omit many` on the referencing
 table. A relation to a single row (`schema.single_relations`) has no
 aggregate values. In advanced_filters' `relations_opt_in`
-mode, only keys tagged `@sortable` get values.
+mode, only keys tagged `@sortable` (or `@behavior +orderBy`) get values.
 
 Keyset cursors over a floating-point aggregate (`sum`, `average`,
 `stddev*`/`variance*` of `float4`/`float8` columns) can skip or repeat a row

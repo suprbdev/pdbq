@@ -177,6 +177,27 @@ func TestNameEnumTable(t *testing.T) {
 	rejectSDL(t, built.SDL, "enum EventType", "@enum")
 }
 
+func TestEnumName(t *testing.T) {
+	for _, comment := range []string{"@enum\n@enumName eventKind_v5", "@enum\n@name kinds\n@enumName eventKind_v5"} {
+		built := build(t, func(c *introspect.Catalog) {
+			c.Enum("public", "event_type").Comment = comment
+		})
+		wantSDL(t, built.SDL, "enum eventKind_v5", "typeCode: eventKind_v5!")
+		rejectSDL(t, built.SDL, "enum EventType", "enum Kinds", "@enum")
+	}
+}
+
+func TestBehaviorOmitAll(t *testing.T) {
+	built := build(t, func(c *introspect.Catalog) {
+		c.Table("public", "comments").Comment = "@behavior -* +select"
+		c.Table("public", "users").Column("email").Comment = "@behavior -*"
+		c.Table("public", "places").ForeignKeys[0].Comment = "@behavior -*"
+		c.Functions[0].Comment = "@behavior -*" // search_posts
+	})
+	wantSDL(t, built.SDL, "type Place implements Node {", "allPosts(")
+	rejectSDL(t, built.SDL, "type Comment ", "allComments(", "email:", "placesByOwnerId", "searchPosts(")
+}
+
 func TestDeprecated(t *testing.T) {
 	built := build(t, func(c *introspect.Catalog) {
 		c.Table("public", "users").Column("balance").Comment = "@deprecated use credits\nLegacy balance."
@@ -325,6 +346,17 @@ func TestAdvancedFilterOptIn(t *testing.T) {
 	sdl = optIn("@sortable")
 	wantSDL(t, sdl, "POST_COUNT_ASC")
 	rejectSDL(t, sdl, "postCount: BigIntFilter")
+	sdl = optIn("@behavior +filterBy +orderBy")
+	wantSDL(t, sdl, "postCount: BigIntFilter", "POST_COUNT_ASC")
+	rejectSDL(t, sdl, "userByAuthorId: UserFilter", "PostToManyFilter")
+	sdl = optIn("@behavior +filterBy")
+	wantSDL(t, sdl, "postCount: BigIntFilter")
+	rejectSDL(t, sdl, "POST_COUNT_ASC")
+	sdl = optIn("@behavior +orderBy")
+	wantSDL(t, sdl, "POST_COUNT_ASC")
+	rejectSDL(t, sdl, "postCount: BigIntFilter")
+	sdl = optIn("@behavior -* +filterBy")
+	rejectSDL(t, sdl, "postCount", "POST_COUNT_ASC")
 }
 
 func TestComposesWithOtherBuiltins(t *testing.T) {

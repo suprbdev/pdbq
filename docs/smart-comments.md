@@ -50,10 +50,12 @@ commas. pdbq honours:
 
 | Token | Same as |
 |---|---|
+| `-*` | a bare `@omit`. Unlike in PostGraphile, a later `+` token does not re-enable part of the object; it is logged as ignored |
 | `-select` | `@omit read` |
 | `-insert` / `-update` / `-delete` | `@omit create` / `update` / `delete` |
 | `-filterBy` | `@omit filter` |
 | `-orderBy` | `@omit order` |
+| `+filterBy` / `+orderBy` | `@filterable` / `@sortable` on a foreign key or computed column; accepted without effect on a column |
 | `±aggregates`, `±groupedAggregates`, `±aggregates:filterBy`, `±aggregates:orderBy` (tables), `-aggregate`, `-groupBy` (columns) | see [Aggregates](aggregates.md#smart-comments) |
 | `±contract:<name>` | see [Contracts](#contracts) |
 
@@ -226,6 +228,8 @@ type Event implements Node {
   mutations), and every single-column foreign key referencing the value column
   types its local column as the enum; those FKs generate no relation fields.
 - `@name` on the table renames the enum (`@name event_kind` → `EventKind`).
+  `@enumName EventKind`, PostGraphile V5's tag, gives the exact type name and
+  wins over `@name`.
 - Tables that do not qualify (multi-column or non-text key, or no rows — an
   empty GraphQL enum is invalid) are left as ordinary tables.
 
@@ -249,6 +253,8 @@ plugins:
       relations_opt_in: true   # only FKs tagged @filterable get relation filters, @sortable orderings
       computed_opt_in: true    # only functions tagged @filterable get filters, @sortable orderings
 ```
+
+`@behavior +filterBy` and `+orderBy` opt in like `@filterable` and `@sortable`.
 
 ## Cost estimation for recursive relations
 
