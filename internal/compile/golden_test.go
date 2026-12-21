@@ -159,6 +159,32 @@ func buildAggregates(t testing.TB) *schema.Built {
 	return built
 }
 
+// buildComputedSpatial compiles the fixture catalog plus the computed columns
+// places.buffered (geometry) and places.zone (geography) with the
+// advanced_filters and postgis plugins applied, for the computed_spatial_*
+// goldens.
+func buildComputedSpatial(t testing.TB) *schema.Built {
+	t.Helper()
+	cat := testutil.FixtureCatalog()
+	for name, typ := range map[string]string{"places_buffered": "geometry", "places_zone": "geography"} {
+		cat.Functions = append(cat.Functions, &introspect.Function{
+			Schema: "public", Name: name,
+			Args:       []introspect.FuncArg{{Name: "p", PGType: "places", TypeSchema: "public", Mode: introspect.ArgModeIn}},
+			ReturnType: typ, ReturnTypeSchema: "public", Volatility: introspect.VolatilityStable,
+		})
+	}
+	b := schema.New(cat, inflect.Default, schema.Options{FilterIndexedOnly: true, Functions: true})
+	reg := plugin.NewRegistry(advancedfilters.New(advancedfilters.DefaultSettings()), postgisplugin.New(postgisplugin.DefaultSettings()))
+	if err := reg.TransformSchema(context.Background(), nil, b); err != nil {
+		t.Fatalf("plugins: %v", err)
+	}
+	built, err := b.Build()
+	if err != nil {
+		t.Fatalf("build schema: %v", err)
+	}
+	return built
+}
+
 // buildOmit compiles the fixture catalog through the smart_comments plugin
 // with users.full_name tagged @omit update, for the omit_* goldens.
 func buildOmit(t testing.TB) *schema.Built {
@@ -310,6 +336,7 @@ func TestGolden(t *testing.T) {
 	contribBuilt := buildContrib(t)
 	intervalBuilt := buildInterval(t)
 	omitBuilt := buildOmit(t)
+	computedSpatialBuilt := buildComputedSpatial(t)
 	nestedRowsBuilt := buildNestedRows(t)
 
 	files, err := filepath.Glob(filepath.Join("testdata", "*.graphql"))
@@ -330,6 +357,9 @@ func TestGolden(t *testing.T) {
 		}
 		if strings.HasPrefix(name, "aggregates") {
 			built = aggBuilt
+		}
+		if strings.HasPrefix(name, "computed_spatial_") {
+			built = computedSpatialBuilt
 		}
 		if strings.HasPrefix(name, "omit_") {
 			built = omitBuilt

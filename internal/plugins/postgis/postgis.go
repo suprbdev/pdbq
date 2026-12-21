@@ -14,7 +14,9 @@
 //     containsProperly, coveredBy, intersects3D), exact and ordering equality
 //     (exactlyEquals/=, orderingEquals), and radius search (dwithin/beyond).
 //     Bounding-box and dwithin operators are GiST-index-usable, which is what
-//     keeps viewport and "near me" queries fast on large tables.
+//     keeps viewport and "near me" queries fast on large tables. Computed
+//     columns returning geometry or geography that advanced_filters made
+//     filterable take the same operand set.
 //
 //   - derived accessors: each spatial column gains sibling fields for the
 //     scalar properties PostGIS can compute in the same statement —
@@ -142,6 +144,10 @@ func (p *Plugin) Priority() int { return 160 }
 // ---- SchemaHook ----
 
 func (p *Plugin) TransformSchema(_ context.Context, b *schema.Builder) error {
+	if p.filters && hasComputedSpatialFilter(b) {
+		p.addSharedInputs(b)
+		p.ensureOpsInput(b)
+	}
 	spatial := hasSpatialColumn(b.Catalog)
 	if !spatial && !hasRasterColumn(b.Catalog) {
 		return nil
@@ -182,6 +188,19 @@ func hasSpatialColumn(cat *introspect.Catalog) bool {
 	for _, t := range cat.Tables {
 		if len(spatialColumns(t)) > 0 {
 			return true
+		}
+	}
+	return false
+}
+
+// hasComputedSpatialFilter reports whether advanced_filters added a filter
+// field on a computed column returning geometry or geography.
+func hasComputedSpatialFilter(b *schema.Builder) bool {
+	for _, in := range b.Inputs {
+		for _, f := range in.Fields {
+			if f.Computed != nil && f.Type == opsInputName {
+				return true
+			}
 		}
 	}
 	return false
@@ -301,18 +320,19 @@ func filterableSet(b *schema.Builder, t *introspect.Table) map[string]bool {
 	return out
 }
 
-// ensureOpsInput declares GeoJSONFilter once per schema.
+// ensureOpsInput declares GeoJSONFilter, or completes the one
+// [schema.Builder.FilterInputFor] declared with only isNull for a computed
+// column. Calling it again changes nothing.
 func (p *Plugin) ensureOpsInput(b *schema.Builder) {
 	b.ClaimOperatorInput(opsInputName)
-	if _, ok := b.Inputs[opsInputName]; ok {
-		return
+	in, ok := b.Inputs[opsInputName]
+	if !ok {
+		in = &schema.Input{Name: opsInputName}
+		b.Inputs[opsInputName] = in
 	}
-	in := &schema.Input{
-		Name: opsInputName,
-		Description: "Spatial operators for a PostGIS geometry or geography column. " +
-			"Bounding-box operators and dwithin can use a GiST index; the exact " +
-			"predicates are precise but scan more rows.",
-	}
+	in.Description = "Spatial operators for a PostGIS geometry or geography column. " +
+		"Bounding-box operators and dwithin can use a GiST index; the exact " +
+		"predicates are precise but scan more rows."
 	for _, op := range postgis.Ops() {
 		desc := op.Description
 		if op.Indexable {
@@ -320,7 +340,6 @@ func (p *Plugin) ensureOpsInput(b *schema.Builder) {
 		}
 		in.AddField(&schema.InputField{Name: op.Name, Type: op.OperandType, Description: desc})
 	}
-	b.Inputs[opsInputName] = in
 }
 
 // addDerivedFields adds the computed spatial accessors as sibling fields of

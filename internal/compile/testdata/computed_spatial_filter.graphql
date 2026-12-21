@@ -1,0 +1,17 @@
+# Spatial operators on computed columns returning geometry and geography, next
+# to a spatial table column. A function result has no typmod SRID, so its
+# operands are not reprojected.
+{
+  geometry: allPlaces(filter: {
+    location: {bboxIntersects: {minX: -1, minY: 51, maxX: 1, maxY: 52}}
+    buffered: {intersects: {type: "Point", coordinates: [-0.128, 51.508]}, isNull: false}
+  }) {
+    nodes { id }
+  }
+  geography: allPlaces(filter: {zone: {
+    dwithin: {geometry: {type: "Point", coordinates: [-0.128, 51.508]}, distance: 500}
+    within: "POLYGON((-1 51,1 51,1 52,-1 51))"
+  }}) {
+    nodes { id }
+  }
+}
