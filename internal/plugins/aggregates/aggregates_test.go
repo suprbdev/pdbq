@@ -292,9 +292,15 @@ func TestColumnPolicies(t *testing.T) {
 }
 
 func TestRelationsOptIn(t *testing.T) {
+	for _, tag := range []string{"@sortable", "@behavior +orderBy"} {
+		t.Run(tag, func(t *testing.T) { testRelationsOptIn(t, tag) })
+	}
+}
+
+func testRelationsOptIn(t *testing.T, tag string) {
 	cat := testutil.FixtureCatalog()
 	for _, fk := range cat.Table("public", "places").ForeignKeys {
-		fk.Comment = "@sortable"
+		fk.Comment = tag
 	}
 	for _, fk := range cat.Table("public", "comments").ForeignKeys {
 		if fk.Name == "comments_post_id_fkey" {

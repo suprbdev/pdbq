@@ -619,10 +619,11 @@ func (r *build) addRelationOrder(t *introspect.Table, surfaces map[*introspect.T
 }
 
 // omitsOrder applies advanced_filters' relational-ordering rules to a
-// foreign key comment (@omit order, relations_opt_in without @sortable).
+// foreign key comment (@omit order, relations_opt_in without @sortable or
+// @behavior +orderBy).
 func (r *build) omitsOrder(comment string) bool {
 	tags, _ := smarttags.Parse(comment)
-	return r.relationsOptIn && !tags.Has("sortable") || omit.Hides(comment, omit.Order)
+	return r.relationsOptIn && !tags.Sortable() || omit.Hides(comment, omit.Order)
 }
 
 // addOrderPair appends base_ASC/base_DESC to t's orderBy enum en unless

@@ -33,7 +33,8 @@
 //     (views lose NOT NULL information).
 //   - @filterable / @sortable — on columns: opt in to filtering and ordering
 //     despite filters.indexed_only; on foreign keys / computed functions:
-//     opt in when advanced_filters runs in opt-in mode.
+//     opt in when advanced_filters runs in opt-in mode, as @behavior
+//     +filterBy / +orderBy do.
 //   - @primaryKey col[, col] — on a view (or PK-less table): declare a
 //     logical primary key, enabling nodeId, single-row lookups, and keyset
 //     pagination. Mutations stay gated by real privileges.
@@ -45,8 +46,9 @@
 //     them).
 //   - @enum / @enumDescription — turn a table's rows into a GraphQL enum.
 //     Handled at introspection time (introspect.convertEnumTables), not by
-//     this plugin, because it needs the table's rows; @name on the table
-//     still renames the resulting enum through this plugin's InflectionHook.
+//     this plugin, because it needs the table's rows; @name (a pg name) or
+//     @enumName (the exact GraphQL name) on the table still renames the
+//     resulting enum through this plugin's InflectionHook.
 //
 // Tag lines are stripped from the GraphQL descriptions; the rest of the
 // comment remains the description. Everything happens at schema-build time —
@@ -129,6 +131,9 @@ func (p *Plugin) Inflect(kind inflect.Kind, in inflect.Input, next inflect.Next)
 	case inflect.KindFieldName:
 		in.Column = p.Index().RenamedColumn(in.Schema, in.Table, in.Column)
 	case inflect.KindEnumTypeName:
+		if name := p.Index().ExactEnumName(in.Schema, in.Enum); name != "" {
+			return name
+		}
 		if name := p.Index().Enum(in.Schema, in.Enum).First("name"); name != "" {
 			in.Enum = name
 		}

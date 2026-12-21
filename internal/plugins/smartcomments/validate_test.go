@@ -101,6 +101,8 @@ func TestKnownSmartTagsDoNotWarn(t *testing.T) {
 			"@behavior -select -insert -update -delete -filterBy -orderBy +aggregates -groupedAggregates " +
 			"-aggregates:filterBy -aggregates:orderBy +contract:public -contract:partner contract:internal"
 		users.Column("email").Comment = "@behavior -aggregate -groupBy -attribute:groupBy -attribute:aggregate"
+		c.Table("public", "comments").Comment = "@behavior -*"
+		c.Table("public", "posts").ForeignKeys[0].Comment = "@behavior +filterBy +orderBy"
 	})
 	if w := warnings(logs, "@omit action"); len(w) > 0 {
 		t.Errorf("omit warnings: %q", w)
