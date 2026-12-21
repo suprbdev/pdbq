@@ -147,6 +147,14 @@ type FieldMeta struct {
 	// [Builder.BackwardRelation]).
 	Single   bool
 	Function *introspect.Function
+	// Paged is set on a KindFunction or KindComputed field of a
+	// set-returning function whose first and offset arguments page the rows
+	// the function returns; they are not parameters of the function.
+	Paged bool
+	// Connection is set on a Paged field declared as a connection over the
+	// table whose rows the function returns: its after and filter arguments
+	// apply to those rows too.
+	Connection bool
 	// CostMultiplier overrides the executor's page-size fan-out assumption for
 	// this field (the @costMultiplier smart comment). Zero means "no override":
 	// the cost estimator falls back to the requested first/last. It exists

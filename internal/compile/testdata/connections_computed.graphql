@@ -1,0 +1,10 @@
+{
+  userById(id: 1) {
+    tagWords(first: 2)
+    recentPosts(n: 3, first: 2) {
+      totalCount
+      nodes { title }
+      pageInfo { hasNextPage }
+    }
+  }
+}

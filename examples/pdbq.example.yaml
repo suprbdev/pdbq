@@ -128,6 +128,8 @@ schema:
   cache_path: ""
   # Expose PostgreSQL functions as custom queries/mutations.
   functions: true
+  # Expose query functions and computed columns returning SETOF a table as connections (first, offset, after, filter, totalCount) instead of lists. Off by default because it changes the type of existing fields; an @connection smart comment on a function turns it on, @connection off keeps the list.
+  function_connections: false
   # Expose the partitions of partitioned tables as tables of their own. Off by default: their rows are reachable through the partitioned parent.
   expose_partitions: false
   # Expose each domain over a built-in scalar type as a custom scalar named after it (PostGraphile's behaviour), described by its comment and constraints. Disable to type domain columns and arguments as their base type.

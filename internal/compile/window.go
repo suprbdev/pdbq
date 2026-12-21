@@ -4,8 +4,6 @@ import (
 	"strconv"
 
 	"github.com/vektah/gqlparser/v2/ast"
-
-	"github.com/suprbdev/pdbcore/introspect"
 )
 
 // windowDirective marks a field copy made by StreamWindow. The name cannot
@@ -68,14 +66,14 @@ func (p *pagePlan) applyWindow(w streamWindow) {
 }
 
 // windowConnection applies the StreamWindow of a nodes or edges field among
-// fields, the merged selections of the connection field f over t. When
+// fields, the merged selections of the connection field f over src. When
 // every other selection is __typename, the window narrows plan, the page the
 // connection scans. Otherwise the windowed list compiles to a subquery of its
 // own, returned keyed by its field, so the connection's other selections
 // (pageInfo, totalCount, aggregates, an unwindowed list) still see the whole
 // page. A backward page or a table without a primary key keeps the whole
 // list.
-func (s *stmt) windowConnection(t *introspect.Table, f *ast.Field, fields []*ast.Field, plan *pagePlan, extraCond string, depth int) (map[*ast.Field]string, error) {
+func (s *stmt) windowConnection(src rowSource, f *ast.Field, fields []*ast.Field, plan *pagePlan, extraCond string, depth int) (map[*ast.Field]string, error) {
 	if plan.reversed || !plan.emitKeyset {
 		return nil, nil
 	}
@@ -94,7 +92,7 @@ func (s *stmt) windowConnection(t *introspect.Table, f *ast.Field, fields []*ast
 		}
 		c := *f
 		c.SelectionSet = ast.SelectionSet{sub}
-		body, err := s.connectionJSON(t, &c, extraCond, depth)
+		body, err := s.connectionJSON(src, &c, extraCond, depth)
 		if err != nil {
 			return nil, err
 		}

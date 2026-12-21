@@ -152,6 +152,7 @@ and [CHANGELOG.md](CHANGELOG.md).
 | [docs/temporal.md](docs/temporal.md) | PostgreSQL 18 temporal keys, PERIOD and NOT ENFORCED foreign keys |
 | [docs/postgis.md](docs/postgis.md) | PostGIS: GeoJSON scalar, spatial filters, distance ordering, opt-in typed geometry |
 | [docs/aggregates.md](docs/aggregates.md) | Opt-in aggregates: `aggregates`, `groupedAggregates`/`having`, ordering and filtering by related aggregates, spatial aggregates |
+| [docs/functions.md](docs/functions.md) | Set-returning functions: paging, connections, truncated lists |
 | [docs/domains.md](docs/domains.md) | Domains as custom scalars (`schema.domains`) |
 | [docs/interval.md](docs/interval.md) | `interval` as a structured `Interval` object and `IntervalInput` |
 | [docs/contrib.md](docs/contrib.md) | Full-text search, pg_trgm, unaccent, hstore, ltree, citext, ranges, inet, pgvector: types, filters, rank, similarity and vector distance ordering |

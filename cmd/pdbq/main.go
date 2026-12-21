@@ -95,6 +95,7 @@ func configFlags(cmd *cobra.Command) {
 	fs.Int("live.max_operations", 1000, "maximum live queries over all WebSocket connections")
 	fs.StringSlice("schema.schemas", nil, "PostgreSQL schemas to expose")
 	fs.String("schema.cache_path", "", "boot from schema cache file")
+	fs.Bool("schema.function_connections", false, "expose functions returning SETOF a table as connections")
 	fs.Bool("schema.expose_partitions", false, "expose partitions of partitioned tables as tables")
 	fs.Bool("schema.domains", true, "expose domains over built-in scalars as custom scalars")
 	fs.Bool("schema.single_relations", false, "expose backward relations over a unique foreign key as a single object")

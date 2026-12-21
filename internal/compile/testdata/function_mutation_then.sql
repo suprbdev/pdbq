@@ -38,14 +38,14 @@ SELECT json_build_object('integer', ($1::json -> 'integer'), 'again', ($1::json 
 
 -- field: publishPosts
 SELECT coalesce(json_agg(__t_1::text), '[]'::json) AS data
-FROM (SELECT * FROM "public"."publish_posts"("post_ids" => $1::"pg_catalog"."_int4") LIMIT 100) AS __t_1
+FROM (SELECT * FROM "public"."publish_posts"("post_ids" => $1::"pg_catalog"."_int4") LIMIT 101) AS __t_1
 -- args: [[1,2]]
 -- then:
-SELECT json_build_object('first', (SELECT coalesce(json_agg(__s_3.data ORDER BY __s_3.n), '[]'::json) FROM (
+SELECT json_build_object('first', (SELECT coalesce(json_agg(CASE WHEN __s_3.n > 100 THEN '{  "pdbqCut":true  }'::json ELSE __s_3.data END ORDER BY __s_3.n), '[]'::json) FROM (
   SELECT json_build_object('id', __t_1."id") AS data, __r_2.n
   FROM json_array_elements_text($1::json) WITH ORDINALITY AS __r_2(v, n)
   CROSS JOIN LATERAL (SELECT (__r_2.v::"public"."posts").*) AS __t_1
-) AS __s_3), 'second', (SELECT coalesce(json_agg(__s_6.data ORDER BY __s_6.n), '[]'::json) FROM (
+) AS __s_3), 'second', (SELECT coalesce(json_agg(CASE WHEN __s_6.n > 100 THEN '{  "pdbqCut":true  }'::json ELSE __s_6.data END ORDER BY __s_6.n), '[]'::json) FROM (
   SELECT json_build_object('title', __t_4."title") AS data, __r_5.n
   FROM json_array_elements_text($1::json) WITH ORDINALITY AS __r_5(v, n)
   CROSS JOIN LATERAL (SELECT (__r_5.v::"public"."posts").*) AS __t_4
