@@ -272,10 +272,11 @@ func (s Schema) Shared() confx.Schema {
 
 // TX is the transactions section. Mutations always run in a transaction.
 type TX struct {
-	Isolation  string  `koanf:"isolation" doc:"Transaction isolation level: read_committed, repeatable_read, serializable."`
-	MaxRetries int     `koanf:"max_retries" doc:"Automatic retries of a transactional operation after a serialization failure or deadlock (SQLSTATE 40001/40P01). 0 disables; the whole operation re-runs, which is safe because the failed attempt rolled back."`
-	PerRequest bool    `koanf:"per_request" doc:"Use one transaction for the whole request instead of one per operation."`
-	Partial    Partial `koanf:"partial" doc:"Partial success: a request opts in (extensions.partialMutations) to running each mutation root field in its own savepoint, so a failing field is reported without rolling back the others."`
+	Isolation      string  `koanf:"isolation" doc:"Transaction isolation level: read_committed, repeatable_read, serializable."`
+	MaxRetries     int     `koanf:"max_retries" doc:"Automatic retries of a transactional operation after a serialization failure or deadlock (SQLSTATE 40001/40P01). 0 disables; the whole operation re-runs, which is safe because the failed attempt rolled back."`
+	PerRequest     bool    `koanf:"per_request" doc:"Use one transaction for the whole request instead of one per operation."`
+	ParallelFields int     `koanf:"parallel_fields" doc:"Most root fields of one query that run at the same time, each on its own pool connection and only while the pool has free ones. 1 runs them one after another."`
+	Partial        Partial `koanf:"partial" doc:"Partial success: a request opts in (extensions.partialMutations) to running each mutation root field in its own savepoint, so a failing field is reported without rolling back the others."`
 }
 
 // Partial is the transactions.partial section, named as in pdbr.
@@ -352,7 +353,7 @@ func DefaultConfig() Config {
 		Auth:       confx.DefaultAuth(ClaimHeaderPrefix),
 		Roles:      confx.DefaultRoles(),
 		Claims:     confx.DefaultClaims(),
-		TX:         TX{Isolation: "read_committed", Partial: Partial{MaxItems: 1000}},
+		TX:         TX{Isolation: "read_committed", ParallelFields: 1, Partial: Partial{MaxItems: 1000}},
 		Watch:      Watch{PollInterval: 5 * time.Second, Channel: "pdbq_ddl"},
 		Errors:     Errors{Detail: "prod"},
 		Plugins:    Plugins{Settings: DefaultPluginSettings()},
@@ -424,6 +425,9 @@ func (c *Config) Validate() error {
 	errs = append(errs, confx.ValidateIdentity(c.Auth, c.Roles, c.Claims)...)
 	errs = append(errs, confx.ValidateRequestSettings(c.RequestSettings, c.Claims)...)
 	errs = append(errs, confx.ValidateTX(confx.TX{Isolation: c.TX.Isolation, MaxRetries: c.TX.MaxRetries})...)
+	if c.TX.ParallelFields < 1 {
+		errs = append(errs, "transactions.parallel_fields must be >= 1")
+	}
 	if c.TX.Partial.MaxItems < 1 {
 		errs = append(errs, "transactions.partial.max_items must be >= 1")
 	}

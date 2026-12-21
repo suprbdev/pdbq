@@ -212,6 +212,41 @@ the authenticated subject gives fairer budgets than IP alone.
   throughput. Always benchmark the PGO binary against a baseline build on your
   target workload.
 
+## Parallel root fields
+
+The root fields of a query run one after another on one connection, so the
+latency of an operation is the sum of its root fields. With
+
+```yaml
+transactions:
+  parallel_fields: 4
+```
+
+up to four of them run at the same time, each on its own pool connection. It
+shortens operations with several slow root fields (a page loading independent
+lists, a dashboard of aggregates) on a server with CPU and connections to
+spare. The total work stays the same, so it does not help a saturated server,
+and operations with only fast fields gain little (at `repeatable_read` they get
+slower).
+
+- **Connections.** An operation takes extra connections only while the pool
+  has free ones, and never waits for one while it holds another. Otherwise its
+  fields run in one batch as without the setting. One request can hold up to
+  `parallel_fields` connections, so size `database.max_conns` for it.
+- **Consistency.** At `transactions.isolation: read_committed` every
+  statement sees its own snapshot, in parallel or not. At `repeatable_read`,
+  also when it is the server's `default_transaction_isolation` (read once per
+  schema build), the fields share one snapshot through
+  `pg_export_snapshot()`, which costs some extra round trips. At
+  `serializable` the fields stay in sequence. With the setting on, the
+  configured isolation level also applies to queries of several root fields
+  without a role or claims, which otherwise run outside a transaction.
+- **Identity.** The role, the claims and the request settings are applied on
+  every connection.
+- **Scope.** Queries only. Mutations, `transactions.per_request`, operations
+  for which a plugin sets `ForceTx`, subscription events, live queries and
+  incremental delivery keep their fields in sequence.
+
 ## Releasing
 
 Releases are tags. `make release` (interactive) refuses a dirty tree, prompts

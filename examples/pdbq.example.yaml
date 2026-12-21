@@ -228,6 +228,8 @@ transactions:
   max_retries: 0
   # Use one transaction for the whole request instead of one per operation.
   per_request: false
+  # Most root fields of one query that run at the same time, each on its own pool connection and only while the pool has free ones. 1 runs them one after another.
+  parallel_fields: 1
   # Partial success: a request opts in (extensions.partialMutations) to running each mutation root field in its own savepoint, so a failing field is reported without rolling back the others.
   partial:
     # Accept the extensions.partialMutations opt-in. Requests asking for it while this is off are rejected.

@@ -80,8 +80,8 @@ is a 504 ([errors.md](errors.md)).
 
 - `op` is the database round trip:
   - `query` is a root field run as a single statement outside a transaction.
-  - `query_tx` is one attempt of a pipelined transaction batch.
-  - `run_tx` is one attempt of a statement-by-statement mutation transaction.
+  - `query_tx` is one attempt of a pipelined transaction batch. With `transactions.parallel_fields`, each root field run in parallel is a batch of its own.
+  - `run_tx` is one attempt of a statement-by-statement transaction: a mutation, or the transaction sharing its snapshot between parallel fields at `repeatable_read`.
 - `sqlstate_class` is the two-character SQLSTATE class (`23` integrity violation, `40` serialization failure or deadlock, `42` syntax or access, `57` statement timeout or cancel, ...). Errors without a SQLSTATE are `canceled`, `timeout` or `other`. A mutation that matched no row also counts as `other` in `query_tx`, because its rollback is decided after the statement ran.
 - `pdbq_db_retries_total` counts the attempts re-run after a serialization failure or deadlock (`transactions.max_retries`).
 - The pool series come from pgxpool's statistics at scrape time. A rising `empty_acquires_total` or `empty_acquire_wait_seconds_total` means requests are waiting for a connection: raise `database.max_conns` or find the slow queries.

@@ -12,6 +12,13 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `transactions.parallel_fields`: run up to that many root fields of a query at
+  the same time, each on its own connection while the pool has free ones (#183).
+  Off by default. See
+  [Parallel root fields](docs/deployment.md#parallel-root-fields).
+
 ## [1.5.0] - 2026-12-21
 
 ### Added

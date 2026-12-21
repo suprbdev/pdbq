@@ -131,6 +131,7 @@ same names: `limits.*` (`max_body_bytes`, `max_depth`, `max_cost`,
 | `transactions.per_request` | `false` | one tx for the whole request instead of one per operation |
 | `transactions.isolation` | `read_committed` | or `repeatable_read`, `serializable`; `read_committed` uses the server's `default_transaction_isolation` (read committed unless changed): queries run in the pipeline's implicit transaction, mutations in a plain `BEGIN` |
 | `transactions.max_retries` | 0 | automatic retries on serialization failure/deadlock (40001/40P01) |
+| `transactions.parallel_fields` | 1 | most root fields of one query that run at the same time, each on its own pool connection, taken only while the pool has free ones; must be `>= 1`; see [Parallel root fields](deployment.md#parallel-root-fields) |
 | `transactions.partial.enabled` | `false` | let a request opt in (`extensions.partialMutations`) to running each mutation root field in its own savepoint, so a failing field does not roll back the others; see [Mutations](mutations.md#partial-success). Same key as pdbr's partial bulk writes |
 | `transactions.partial.max_items` | 1000 | most mutation root fields a partial request may have (each is a statement and a savepoint); more is rejected; must be `>= 1` |
 | `watch.enabled` | `false` | dev only; refuses to combine with cache |

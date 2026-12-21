@@ -114,7 +114,9 @@ savepoint, so only that field reports its error. `pg:25P02` (current
 transaction is aborted) is left for the fields that could not run after a
 failure that was not a field's own database error, such as a dropped
 connection or an expired `server.request_timeout`, and for serialization
-failures that exhausted `transactions.max_retries`.
+failures that exhausted `transactions.max_retries`. Fields that ran
+[in parallel](deployment.md#parallel-root-fields) have separate transactions, so
+there a failing field affects no other.
 
 There is one exception: the `22P02` that the nested-mutation guard raises
 when a keyed nested operation matches no row is reported as `not_found`
