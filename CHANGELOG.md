@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-21
+
 ### Added
 
 - `@foreignKey` on a composite type gives its object type a relation field to
