@@ -18,6 +18,12 @@ import (
 // JSONObject).
 const jsonBuildObjectChunk = 40 // pairs (80 args)
 
+// evalOnce ends a subquery that names an expression for several references.
+// PostgreSQL otherwise pulls the subquery up and copies the expression to
+// each of them; it never pulls up a subquery with an OFFSET, and drops the
+// zero one from the plan.
+const evalOnce = " OFFSET 0"
+
 // rowJSON compiles a selection set over a table into a json expression plus
 // the LEFT JOIN LATERAL clauses it needs against `alias`.
 func (s *stmt) rowJSON(t *introspect.Table, sel ast.SelectionSet, alias string, depth int) (string, []string, error) {
@@ -282,9 +288,9 @@ func rowParamSQL(t *introspect.Table, alias string) string {
 	return "ROW(" + strings.Join(cols, ", ") + ")::" + tableRef(t)
 }
 
-// computedCallSQL renders a computed-column function called on the current
-// row (single-row-argument functions only: filter/order positions have no
-// GraphQL arguments to map).
+// computedCallSQL renders a computed-column function called on the current row
+// alone: filter and order positions have no GraphQL arguments to map, so any
+// further argument takes its default.
 func computedCallSQL(fn *introspect.Function, t *introspect.Table, alias string) string {
 	return quoteIdent(fn.Schema) + "." + quoteIdent(fn.Name) + "(" + rowParamSQL(t, alias) + ")"
 }
@@ -350,6 +356,14 @@ func (s *stmt) compositeJSON(ref string, comp *introspect.Composite, isArray boo
 		meta := s.fieldMeta(typeName, f.Name)
 		if meta != nil && meta.Kind == schema.KindPlaceholder {
 			pairs = append(pairs, key, "NULL::json")
+			continue
+		}
+		if meta != nil && meta.Kind == schema.KindRelationForward {
+			expr, err := s.compositeRelation(meta, f, ref, depth+1)
+			if err != nil {
+				return "", err
+			}
+			pairs = append(pairs, key, expr)
 			continue
 		}
 		if meta == nil || meta.Kind != schema.KindCompositeField {
@@ -483,17 +497,57 @@ func (s *stmt) forwardRelation(meta *schema.FieldMeta, f *ast.Field, parentAlias
 // the related row's JSON; join renders the predicate correlating the row at
 // the given alias to the current row.
 func (s *stmt) relationRow(t *introspect.Table, f *ast.Field, join func(alias string) string, depth int) (string, string, error) {
-	alias := s.alias("t")
-	jsonExpr, laterals, err := s.rowJSON(t, f.SelectionSet, alias, depth)
+	body, err := s.relationRowSelect(t, f, join, depth)
 	if err != nil {
 		return "", "", err
 	}
 	latAlias := s.alias("l")
-	lat := fmt.Sprintf("LEFT JOIN LATERAL (\n%s\n) AS %s ON true",
-		indent(fmt.Sprintf("SELECT %s AS data\nFROM %s AS %s%s\nWHERE %s\nLIMIT 1",
-			jsonExpr, s.sourceRef(t, alias), alias, joinLaterals(laterals), join(alias))),
-		latAlias)
-	return latAlias + ".data", lat, nil
+	return latAlias + ".data", fmt.Sprintf("LEFT JOIN LATERAL (\n%s\n) AS %s ON true", indent(body), latAlias), nil
+}
+
+// relationRowSelect renders the query of a to-one relation (see relationRow),
+// yielding the related row's JSON or no row.
+func (s *stmt) relationRowSelect(t *introspect.Table, f *ast.Field, join func(alias string) string, depth int) (string, error) {
+	alias := s.alias("t")
+	jsonExpr, laterals, err := s.rowJSON(t, f.SelectionSet, alias, depth)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("SELECT %s AS data\nFROM %s AS %s%s\nWHERE %s\nLIMIT 1",
+		jsonExpr, s.sourceRef(t, alias), alias, joinLaterals(laterals), join(alias)), nil
+}
+
+// compositeRelation compiles a relation from the composite value ref to the
+// row it references. It is a scalar subquery rather than a lateral join
+// because the value may be an array element or a nested attribute, which no
+// FROM item of the enclosing query names.
+func (s *stmt) compositeRelation(meta *schema.FieldMeta, f *ast.Field, ref string, depth int) (string, error) {
+	body, err := s.relationRowSelect(meta.Table, f, func(alias string) string {
+		return s.fkJoinSQL(meta.FK, "("+ref+")", alias, true)
+	}, depth)
+	if err != nil {
+		return "", err
+	}
+	return "(\n" + indent(body) + "\n)", nil
+}
+
+// compositeReadsTables reports whether sel, a selection on a value of comp,
+// follows a relation of comp or of a composite nested in it.
+func (s *stmt) compositeReadsTables(comp *introspect.Composite, sel ast.SelectionSet) bool {
+	typeName := s.c.Built.CompositeTypeForPG[comp.Schema+"."+comp.Name]
+	for _, f := range s.expandFor(sel, typeName) {
+		m := s.fieldMeta(typeName, f.Name)
+		if m == nil {
+			continue
+		}
+		if m.Kind == schema.KindRelationForward {
+			return true
+		}
+		if nested := s.valueComposite(m.Column); nested != nil && s.compositeReadsTables(nested, f.SelectionSet) {
+			return true
+		}
+	}
+	return false
 }
 
 // backwardRelation compiles a one-to-many field as a nested connection: a

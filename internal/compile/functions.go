@@ -265,7 +265,7 @@ func (s *stmt) function(meta *schema.FieldMeta, f *ast.Field) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("SELECT %s AS data FROM (SELECT %s AS v) AS __fn", expr, call), nil
+		return fmt.Sprintf("SELECT %s AS data FROM (SELECT %s AS v%s) AS __fn", expr, call, evalOnce), nil
 	}
 	if fn.ReturnType == "void" {
 		return fmt.Sprintf("SELECT to_json(true) AS data FROM (SELECT %s) AS __v", call), nil
@@ -277,7 +277,7 @@ func (s *stmt) function(meta *schema.FieldMeta, f *ast.Field) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("SELECT %s AS data FROM (SELECT %s AS v) AS __fn", value, call), nil
+	return fmt.Sprintf("SELECT %s AS data FROM (SELECT %s AS v%s) AS __fn", value, call, evalOnce), nil
 }
 
 // functionMutation compiles a volatile function with PostGraphile's payload
@@ -287,11 +287,11 @@ func (s *stmt) function(meta *schema.FieldMeta, f *ast.Field) (string, error) {
 // payload row: its relations and edge read the returned row.
 //
 // A statement reads the snapshot taken when it started, which does not
-// include what the function writes. When the payload reads tables (query,
-// the returned row's relations, computed columns), the call runs alone and
-// its Then statement reads the payload in the same transaction, after it
-// (see functionPayloadThen). Otherwise the payload compiles into the call's
-// statement.
+// include what the function writes. When the payload reads tables (query, the
+// relations of a returned row or composite, computed columns), the call runs
+// alone and its Then statement reads the payload in the same transaction,
+// after it (see functionRowsPayload and functionResultsPayload). Otherwise
+// the payload compiles into the call's statement.
 func (s *stmt) functionMutation(meta *schema.FieldMeta, f *ast.Field) (string, error) {
 	fn := meta.Function
 	input, _ := s.argValue(f, "input")
@@ -308,22 +308,19 @@ func (s *stmt) functionMutation(meta *schema.FieldMeta, f *ast.Field) (string, e
 	}
 
 	then := &stmt{c: s.c, req: s.req, maxDepth: s.maxDepth, maxPageSize: s.maxPageSize, args: []any{nil}}
-	var first, second string
-	if table != nil {
-		alias := s.alias("t")
-		from := fmt.Sprintf("%s AS %s", call, alias)
-		if fn.ReturnsSet {
-			from = fmt.Sprintf("(SELECT * FROM %s LIMIT %d) AS %s", call, s.maxPageSize+1, alias)
+	var results []*ast.Field
+	rereads := table != nil
+	for _, sub := range fields {
+		if m := s.fieldMeta(payloadType, sub.Name); m != nil && m.Kind == schema.KindPayloadResult {
+			results = append(results, sub)
+			rereads = rereads || s.resultReadsTables(fn, sub)
 		}
-		first = fmt.Sprintf("SELECT coalesce(json_agg(%s::text), '[]'::json) AS data\nFROM %s", alias, from)
+	}
+	var first, second string
+	if rereads {
+		first = s.returnedText(fn, table, call)
 		second, err = then.functionRowsPayload(fn, table, f, payloadType, fields)
 	} else {
-		var results []*ast.Field
-		for _, sub := range fields {
-			if m := s.fieldMeta(payloadType, sub.Name); m != nil && m.Kind == schema.KindPayloadResult {
-				results = append(results, sub)
-			}
-		}
 		if first, err = s.functionPayload(fn, call, f, payloadType, results); err == nil {
 			second, err = then.functionResultsPayload(f, payloadType, fields)
 		}
@@ -344,8 +341,8 @@ func (s *stmt) functionMutation(meta *schema.FieldMeta, f *ast.Field) (string, e
 
 // payloadReadsTables reports whether the payload fields of a custom mutation
 // of fn read tables: a query field other than __typename, a forward
-// relation of the returned row, or a selection of the returned table row
-// (result or edge node) reaching beyond its own columns.
+// relation of the returned row, or a selection of the result or edge node
+// reaching beyond the returned values (see resultReadsTables).
 func (s *stmt) payloadReadsTables(fn *introspect.Function, table *introspect.Table, payloadType string, fields []*ast.Field) bool {
 	for _, sub := range fields {
 		m := s.fieldMeta(payloadType, sub.Name)
@@ -362,7 +359,7 @@ func (s *stmt) payloadReadsTables(fn *introspect.Function, table *introspect.Tab
 				}
 			}
 		case schema.KindPayloadResult:
-			if table != nil && !s.columnsOnly(s.rowsTypeName(fn, sub), sub.SelectionSet) {
+			if s.resultReadsTables(fn, sub) {
 				return true
 			}
 		case schema.KindPayloadEdge:
@@ -373,6 +370,19 @@ func (s *stmt) payloadReadsTables(fn *introspect.Function, table *introspect.Tab
 				}
 			}
 		}
+	}
+	return false
+}
+
+// resultReadsTables reports whether f, the result field of a custom mutation
+// of fn, selects more than the returned values themselves: relations or
+// computed columns of a row, or relations of a composite value.
+func (s *stmt) resultReadsTables(fn *introspect.Function, f *ast.Field) bool {
+	switch shape, comp := s.fnResultShape(fn, f.SelectionSet); shape {
+	case fnRows:
+		return !s.columnsOnly(s.rowsTypeName(fn, f), f.SelectionSet)
+	case fnComposite:
+		return s.compositeReadsTables(comp, f.SelectionSet)
 	}
 	return false
 }
@@ -389,7 +399,11 @@ func (s *stmt) columnsOnly(typeName string, sel ast.SelectionSet) bool {
 			return false
 		}
 		switch m.Kind {
-		case schema.KindColumn, schema.KindNodeID, schema.KindFullTextRank, schema.KindFullTextHeadline, schema.KindSpatialDerived, schema.KindScore,
+		case schema.KindColumn:
+			if comp := s.valueComposite(m.Column); comp != nil && s.compositeReadsTables(comp, f.SelectionSet) {
+				return false
+			}
+		case schema.KindNodeID, schema.KindFullTextRank, schema.KindFullTextHeadline, schema.KindSpatialDerived, schema.KindScore,
 			schema.KindContribAccessor, schema.KindContribDerived, schema.KindRasterAccessor, schema.KindRasterValue,
 			schema.KindRasterSummaryStats:
 		default:
@@ -399,31 +413,103 @@ func (s *stmt) columnsOnly(typeName string, sel ast.SelectionSet) bool {
 	return true
 }
 
-// returnedRows renders, as a row source under alias, the table rows a
-// function returned, from the JSON array of their text forms bound to $1 of
-// a Then statement. The text form round-trips every column type exactly.
-// With ordinal, the element alias it returns also carries n, the row's
-// position in the array.
-func (s *stmt) returnedRows(t *introspect.Table, alias string, ordinal bool) (string, string) {
-	r := s.alias("r")
-	elems := fmt.Sprintf("json_array_elements_text($1::json) AS %s(v)", r)
-	if ordinal {
-		elems = fmt.Sprintf("json_array_elements_text($1::json) WITH ORDINALITY AS %s(v, n)", r)
+// valueColumn names the column holding a composite result of a function.
+const valueColumn = "v"
+
+// returnedColumns are the columns of the row source a call of fn is read
+// through when fn returns no table rows: its output parameters, or the
+// composite value itself as valueColumn.
+func returnedColumns(fn *introspect.Function) []introspect.FuncArg {
+	if fn.ReturnType == "record" {
+		return fn.ReturnColumns
 	}
-	return fmt.Sprintf("%s\nCROSS JOIN LATERAL (SELECT (%s.v::%s).*) AS %s", elems, r, tableRef(t), alias), r
+	return []introspect.FuncArg{{Name: valueColumn, PGType: fn.ReturnType, TypeSchema: fn.ReturnTypeSchema}}
+}
+
+// returnedText renders the statement calling fn (as call) and returning its
+// result in the form returnedRows reads: a JSON array with one element per
+// row, the text form of a row of t, or without t the array of the text forms
+// of its returnedColumns.
+func (s *stmt) returnedText(fn *introspect.Function, t *introspect.Table, call string) string {
+	alias := s.alias("t")
+	elem := alias + "::text"
+	from := call
+	if t == nil {
+		cols := returnedColumns(fn)
+		texts := make([]string, len(cols))
+		for i, c := range cols {
+			texts[i] = alias + "." + quoteIdent(c.Name) + "::text"
+		}
+		elem = "json_build_array(" + strings.Join(texts, ", ") + ")"
+		if fn.ReturnType != "record" {
+			from = fmt.Sprintf("(SELECT %s AS %s)", call, quoteIdent(valueColumn))
+		}
+	}
+	if fn.ReturnsSet {
+		from = fmt.Sprintf("(SELECT * FROM %s LIMIT %d)", call, s.maxPageSize+1)
+		if t == nil && fn.ReturnType != "record" {
+			from = fmt.Sprintf("(SELECT %s AS %s LIMIT %d)", call, quoteIdent(valueColumn), s.maxPageSize+1)
+		}
+	}
+	return fmt.Sprintf("SELECT coalesce(json_agg(%s), '[]'::json) AS data\nFROM %s AS %s", elem, from, alias)
+}
+
+// returnedRows renders, as a row source under alias, the rows a function
+// returned (rows of t, or without t of its returnedColumns), from the JSON
+// array of their text forms bound to $1 of a Then statement (see
+// returnedText). The text form round-trips every column type exactly. With
+// ordinal, the element alias it returns also carries n, the row's position
+// in the array.
+func (s *stmt) returnedRows(fn *introspect.Function, t *introspect.Table, alias string, ordinal bool) (string, string) {
+	r := s.alias("r")
+	elems, row := "json_array_elements_text", ""
+	if t != nil {
+		row = fmt.Sprintf("(%s.v::%s).*", r, tableRef(t))
+	} else {
+		elems = "json_array_elements"
+		cols := returnedColumns(fn)
+		values := make([]string, len(cols))
+		for i, c := range cols {
+			values[i] = fmt.Sprintf("(%s.v->>%d)::%s.%s AS %s", r, i, quoteIdent(c.TypeSchema), quoteIdent(c.PGType), quoteIdent(c.Name))
+		}
+		row = strings.Join(values, ", ") + evalOnce
+	}
+	source := fmt.Sprintf("%s($1::json) AS %s(v)", elems, r)
+	if ordinal {
+		source = fmt.Sprintf("%s($1::json) WITH ORDINALITY AS %s(v, n)", elems, r)
+	}
+	return fmt.Sprintf("%s\nCROSS JOIN LATERAL (SELECT %s) AS %s", source, row, alias), r
+}
+
+// returnedJSON compiles the result field f of a custom mutation of fn over
+// the row returnedRows yields at alias, NULL for a NULL row or value.
+func (s *stmt) returnedJSON(fn *introspect.Function, f *ast.Field, alias string) (string, []string, error) {
+	if shape, comp := s.fnResultShape(fn, f.SelectionSet); shape == fnComposite {
+		expr, err := s.fnCompositeJSON(alias+"."+quoteIdent(valueColumn), fn, comp, f.SelectionSet, 1)
+		return expr, nil, err
+	}
+	expr, laterals, err := s.rowJSONAs(s.rowsTypeName(fn, f), f.SelectionSet, alias, 1)
+	if err != nil {
+		return "", nil, err
+	}
+	if !fn.ReturnsSet {
+		expr = nullRow(alias, expr)
+	}
+	return expr, laterals, nil
 }
 
 // functionRowsPayload compiles the Then statement of a custom mutation of fn
-// returning rows of t: the payload over the returned rows, which $1 holds
-// as the JSON array of their text forms. The result field is built from the
-// returned values, not re-read from t (so the role's RLS policies on t do
-// not hide them); relations, computed columns and query read the database
-// as the function left it.
+// whose payload reads tables through the result: the payload over the
+// returned rows of t, or without t the returned composite values or records,
+// which $1 holds as returnedText renders them. The result field is built
+// from the returned values, not re-read from t (so the role's RLS policies
+// on t do not hide them); relations, computed columns and query read the
+// database as the function left it.
 func (s *stmt) functionRowsPayload(fn *introspect.Function, t *introspect.Table, f *ast.Field, payloadType string, fields []*ast.Field) (string, error) {
 	var from, alias string
 	if !fn.ReturnsSet {
 		alias = s.alias("t")
-		from, _ = s.returnedRows(t, alias, false)
+		from, _ = s.returnedRows(fn, t, alias, false)
 	}
 	var pairs, laterals []string
 	for _, sub := range fields {
@@ -439,20 +525,20 @@ func (s *stmt) functionRowsPayload(fn *introspect.Function, t *introspect.Table,
 		switch subMeta.Kind {
 		case schema.KindPayloadResult:
 			if !fn.ReturnsSet {
-				expr, lats, err := s.rowJSONAs(s.rowsTypeName(fn, sub), sub.SelectionSet, alias, 1)
+				expr, lats, err := s.returnedJSON(fn, sub, alias)
 				if err != nil {
 					return "", err
 				}
-				pairs = append(pairs, key, nullRow(alias, expr))
+				pairs = append(pairs, key, expr)
 				laterals = append(laterals, lats...)
 				continue
 			}
 			rowAlias := s.alias("t")
-			jsonExpr, lats, err := s.rowJSONAs(s.rowsTypeName(fn, sub), sub.SelectionSet, rowAlias, 1)
+			jsonExpr, lats, err := s.returnedJSON(fn, sub, rowAlias)
 			if err != nil {
 				return "", err
 			}
-			rows, r := s.returnedRows(t, rowAlias, true)
+			rows, r := s.returnedRows(fn, t, rowAlias, true)
 			agg := s.alias("s")
 			s.cuts = true
 			pairs = append(pairs, key, fmt.Sprintf("(SELECT coalesce(json_agg(%s ORDER BY %s.n), '[]'::json) FROM (\n%s\n) AS %s)",
@@ -483,9 +569,10 @@ func (s *stmt) functionRowsPayload(fn *introspect.Function, t *introspect.Table,
 }
 
 // functionResultsPayload compiles the Then statement of a custom mutation
-// whose function returns no table rows: $1 holds the result fields, keyed by
-// response key, as the call's statement computed them, and the payload's
-// query reads the database as the function left it.
+// whose function returns no table rows and whose result fields read none: $1
+// holds the result fields, keyed by response key, as the call's statement
+// computed them, and the payload's query reads the database as the function
+// left it.
 func (s *stmt) functionResultsPayload(f *ast.Field, payloadType string, fields []*ast.Field) (string, error) {
 	var pairs []string
 	for _, sub := range fields {
@@ -689,7 +776,7 @@ func (s *stmt) computedJSON(meta *schema.FieldMeta, f *ast.Field, alias string, 
 		if fn.ReturnsSet {
 			return "(" + s.setValues(page, fn, shape, call, sub, expr) + ")", nil
 		}
-		return fmt.Sprintf("(SELECT %s FROM (SELECT %s AS v) AS %s)", expr, call, sub), nil
+		return fmt.Sprintf("(SELECT %s FROM (SELECT %s AS v%s) AS %s)", expr, call, evalOnce, sub), nil
 	}
 	gt, typed := s.fnTypedGeometry(fn, f)
 	if fn.ReturnsSet {
@@ -717,7 +804,7 @@ func (s *stmt) computedJSON(meta *schema.FieldMeta, f *ast.Field, alias string, 
 		if _, ok := s.enumValuesFor(ret); ok {
 			sub := s.alias("a")
 			mapped, _ := s.enumArrayJSON(sub+".v", ret)
-			return fmt.Sprintf("(SELECT %s FROM (SELECT %s AS v) AS %s)", mapped, call, sub), nil
+			return fmt.Sprintf("(SELECT %s FROM (SELECT %s AS v%s) AS %s)", mapped, call, evalOnce, sub), nil
 		}
 		return arrayJSON(call, ret), nil
 	}

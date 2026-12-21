@@ -1,7 +1,7 @@
 -- field: allBookingNotes
 SELECT json_build_object('nodes', coalesce(json_agg(__s_13.ndata ORDER BY __s_13.__rn ASC) FILTER (WHERE __s_13.__rn <= $4), '[]'::json)) AS data
 FROM (
-  SELECT json_build_object('note', __t_1."note", 'validAt', (SELECT json_build_object('start', CASE WHEN lower(__rg_2.r) IS NULL THEN NULL ELSE json_build_object('value', lower(__rg_2.r)) END, 'end', CASE WHEN upper(__rg_2.r) IS NULL THEN NULL ELSE json_build_object('value', upper(__rg_2.r), 'inclusive', upper_inc(__rg_2.r)) END) FROM (SELECT __t_1."valid_at" AS r) AS __rg_2 WHERE __rg_2.r IS NOT NULL), 'userByAuthorId', __l_4.data, 'roomBookingsByRoomIdAndValidAt', __l_9.data) AS ndata, __t_1.__rn
+  SELECT json_build_object('note', __t_1."note", 'validAt', (SELECT json_build_object('start', CASE WHEN lower(__rg_2.r) IS NULL THEN NULL ELSE json_build_object('value', lower(__rg_2.r)) END, 'end', CASE WHEN upper(__rg_2.r) IS NULL THEN NULL ELSE json_build_object('value', upper(__rg_2.r), 'inclusive', upper_inc(__rg_2.r)) END) FROM (SELECT __t_1."valid_at" AS r OFFSET 0) AS __rg_2 WHERE __rg_2.r IS NOT NULL), 'userByAuthorId', __l_4.data, 'roomBookingsByRoomIdAndValidAt', __l_9.data) AS ndata, __t_1.__rn
   FROM (
     SELECT __t_1."room_id", __t_1."valid_at", __t_1."note", __t_1."author_id", row_number() OVER (ORDER BY (SELECT MAX(__ro."room_id") FROM "public"."room_bookings" AS __ro WHERE __ro."room_id" = __t_1."room_id" AND __ro."valid_at" && __t_1."valid_at") DESC NULLS LAST, __t_1."id" ASC) AS __rn
     FROM "public"."booking_notes" AS __t_1
@@ -19,7 +19,7 @@ FROM (
     SELECT json_build_object('totalCount', (SELECT count(*) FROM "public"."room_bookings" AS __c_8
     WHERE __c_8."room_id" = __t_1."room_id" AND __c_8."valid_at" && __t_1."valid_at")::int, 'nodes', coalesce(json_agg(__s_7.ndata ORDER BY __s_7.__rn ASC) FILTER (WHERE __s_7.__rn <= $1), '[]'::json)) AS data
     FROM (
-      SELECT json_build_object('guest', __t_5."guest", 'validAt', (SELECT json_build_object('start', CASE WHEN lower(__rg_6.r) IS NULL THEN NULL ELSE json_build_object('value', lower(__rg_6.r)) END) FROM (SELECT __t_5."valid_at" AS r) AS __rg_6 WHERE __rg_6.r IS NOT NULL)) AS ndata, row_number() OVER (ORDER BY __t_5."room_id" ASC, __t_5."valid_at" ASC) AS __rn
+      SELECT json_build_object('guest', __t_5."guest", 'validAt', (SELECT json_build_object('start', CASE WHEN lower(__rg_6.r) IS NULL THEN NULL ELSE json_build_object('value', lower(__rg_6.r)) END) FROM (SELECT __t_5."valid_at" AS r OFFSET 0) AS __rg_6 WHERE __rg_6.r IS NOT NULL)) AS ndata, row_number() OVER (ORDER BY __t_5."room_id" ASC, __t_5."valid_at" ASC) AS __rn
       FROM "public"."room_bookings" AS __t_5
       WHERE __t_5."room_id" = __t_1."room_id" AND __t_5."valid_at" && __t_1."valid_at"
       ORDER BY __t_5."room_id" ASC, __t_5."valid_at" ASC
@@ -57,7 +57,7 @@ GROUP BY ()
 -- args: [100,100]
 
 -- field: roomBookingByRoomId
-SELECT json_build_object('guest', __t_1."guest", 'validAt', (SELECT json_build_object('end', CASE WHEN upper(__rg_2.r) IS NULL THEN NULL ELSE json_build_object('value', upper(__rg_2.r)) END) FROM (SELECT __t_1."valid_at" AS r) AS __rg_2 WHERE __rg_2.r IS NOT NULL)) AS data
+SELECT json_build_object('guest', __t_1."guest", 'validAt', (SELECT json_build_object('end', CASE WHEN upper(__rg_2.r) IS NULL THEN NULL ELSE json_build_object('value', upper(__rg_2.r)) END) FROM (SELECT __t_1."valid_at" AS r OFFSET 0) AS __rg_2 WHERE __rg_2.r IS NOT NULL)) AS data
 FROM "public"."room_bookings" AS __t_1
 WHERE __t_1."room_id" = $1 AND __t_1."valid_at" @> $2::date
 LIMIT 1

@@ -64,12 +64,12 @@ func (s *stmt) typedGeometry(typeName, fieldName string) (geotype.Type, bool) {
 //
 //	(SELECT <object> FROM (
 //	   SELECT ST_AsGeoJSON(__geo_v.g)::json AS j, ST_SRID(__geo_v.g) AS srid [, dims]
-//	   FROM (SELECT <expr> AS g) AS __geo_v
+//	   FROM (SELECT <expr> AS g OFFSET 0) AS __geo_v OFFSET 0
 //	 ) AS __geo WHERE __geo.j IS NOT NULL)
 //
-// The value is encoded to GeoJSON once; every nested field (x, points,
-// exterior, geometries, ...) is read back out of that json, so the selection
-// set alone decides the SQL text. Interface-typed values dispatch on
+// The value is evaluated and encoded to GeoJSON once (see evalOnce); every
+// nested field (x, points, exterior, geometries, ...) is read back out of that
+// json, so the selection set alone decides the SQL text. Interface-typed values dispatch on
 // __typename, built from the GeoJSON "type" member plus the dimension suffix
 // (ST_Zmflag, unless the static type fixes the dimensions).
 //
@@ -99,8 +99,8 @@ func (s *stmt) typedGeometryDigitsSQL(expr, digits string, t geotype.Type, sel a
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("(SELECT %s FROM (SELECT %s FROM (SELECT %s AS g) AS %s) AS %s WHERE %s.j IS NOT NULL)",
-		obj, cols, expr, geoValue, geoTop, geoTop), nil
+	return fmt.Sprintf("(SELECT %s FROM (SELECT %s FROM (SELECT %s AS g%s) AS %s%s) AS %s WHERE %s.j IS NOT NULL)",
+		obj, cols, expr, evalOnce, geoValue, evalOnce, geoTop, geoTop), nil
 }
 
 // geoObject renders node as static type t. An interface dispatches over its

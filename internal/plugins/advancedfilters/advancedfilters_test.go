@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -92,7 +94,7 @@ func TestSchemaSurface(t *testing.T) {
 			t.Errorf("SDL missing %q", want)
 		}
 	}
-	// posts_excerpt takes an extra argument: not filterable/orderable;
+	// posts_excerpt takes an argument without a default: not filterable/orderable;
 	// full_name/body are not indexed, so indexed-only drops their relational
 	// order values like the tables' own.
 	for _, reject := range []string{
@@ -346,6 +348,98 @@ func TestComputedFilterAndOrder(t *testing.T) {
 	// PK tiebreaker still appended.
 	if !strings.Contains(sql, `."id" ASC`) {
 		t.Errorf("SQL missing PK tiebreaker:\n%s", sql)
+	}
+}
+
+// computedOn returns a stable text function of a posts row and args.
+func computedOn(name, comment string, args ...introspect.FuncArg) *introspect.Function {
+	row := introspect.FuncArg{Name: "p", PGType: "posts", TypeSchema: "public", Mode: introspect.ArgModeIn}
+	return &introspect.Function{
+		Schema: "public", Name: name, Comment: comment, Args: append([]introspect.FuncArg{row}, args...),
+		ReturnType: "text", ReturnTypeSchema: "pg_catalog", Volatility: introspect.VolatilityStable,
+	}
+}
+
+func intArg(name string, hasDefault bool) introspect.FuncArg {
+	return introspect.FuncArg{Name: name, PGType: "int4", TypeSchema: "pg_catalog", Mode: introspect.ArgModeIn, HasDefault: hasDefault}
+}
+
+func TestComputedWithDefaultedArguments(t *testing.T) {
+	cat := testutil.FixtureCatalog()
+	cat.Functions = append(cat.Functions,
+		computedOn("posts_teaser", "", intArg("len", true), intArg("skip", true)),
+		computedOn("posts_partial", "", intArg("len", false), intArg("skip", true)),
+		computedOn("posts_twice", ""),
+		computedOn("posts_twice", "", intArg("len", true)),
+	)
+	built := setupCatalog(t, nil, cat)
+	for _, want := range []string{"teaser: StringFilter", "TEASER_ASC", "TEASER_DESC"} {
+		if !strings.Contains(built.SDL, want) {
+			t.Errorf("SDL missing %q", want)
+		}
+	}
+	for _, reject := range []string{"partial: StringFilter", "PARTIAL_ASC"} {
+		if strings.Contains(built.SDL, reject) {
+			t.Errorf("SDL must not contain %q", reject)
+		}
+	}
+	stmt := compileRoot(t, built, `{
+		allPosts(filter: {teaser: {startsWith: "a"}}, orderBy: [TEASER_ASC], first: 2) {
+			nodes { teaser(len: 3) }
+		}
+	}`)
+	if want := `ORDER BY "public"."posts_teaser"(ROW(`; !strings.Contains(stmt.SQL, want) {
+		t.Errorf("SQL missing %q:\n%s", want, stmt.SQL)
+	}
+	if n := strings.Count(stmt.SQL, `"len" =>`); n != 1 {
+		t.Errorf("the field's argument appears %d times, want only in the selected field:\n%s", n, stmt.SQL)
+	}
+}
+
+func TestComputedTaggedButNotExposedWarns(t *testing.T) {
+	tagged := func(name, comment string, change func(*introspect.Function), args ...introspect.FuncArg) *introspect.Function {
+		f := computedOn(name, comment, args...)
+		if change != nil {
+			change(f)
+		}
+		return f
+	}
+	cat := testutil.FixtureCatalog()
+	cat.Functions = append(cat.Functions,
+		tagged("posts_a", "@filterable", nil, intArg("len", false)),
+		tagged("posts_b", "@behavior +orderBy", func(f *introspect.Function) { f.Volatility = introspect.VolatilityVolatile }),
+		tagged("posts_c", "@sortable", func(f *introspect.Function) { f.ReturnsSet = true }),
+		tagged("posts_d", "@behavior +filterBy", func(f *introspect.Function) { f.ReturnType = "_text" }),
+		tagged("posts_e", "@filterable", func(f *introspect.Function) { f.Args = nil }),
+		tagged("posts_f", "@filterable", nil, intArg("len", true)),
+		tagged("posts_f", "", nil, intArg("skip", true), intArg("len", true)),
+		tagged("posts_ok", "@filterable\n@sortable", nil, intArg("len", true)),
+		tagged("posts_untagged", "", nil, intArg("len", false)),
+	)
+	var logs strings.Builder
+	b := schema.New(cat, inflect.Default, schema.Options{
+		FilterIndexedOnly: true, Functions: true, Logger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})),
+	})
+	reg := plugin.NewRegistry(advancedfilters.New(advancedfilters.DefaultSettings()))
+	if err := reg.TransformSchema(context.Background(), nil, b); err != nil {
+		t.Fatal(err)
+	}
+	for name, reason := range map[string]string{
+		"posts_a": "an argument after the row has no default",
+		"posts_b": "it is volatile",
+		"posts_c": "it returns a set",
+		"posts_d": "it does not return a scalar",
+		"posts_e": "its first argument is not a row of an exposed table",
+		"posts_f": "an overload can be called with the row alone too",
+	} {
+		if !regexp.MustCompile(reason + `" function=public\.` + name + `\n`).MatchString(logs.String()) {
+			t.Errorf("no warning %q for %s in:\n%s", reason, name, logs.String())
+		}
+	}
+	for _, name := range []string{"posts_ok", "posts_untagged"} {
+		if strings.Contains(logs.String(), name) {
+			t.Errorf("unexpected warning for %s:\n%s", name, logs.String())
+		}
 	}
 }
 

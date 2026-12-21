@@ -85,6 +85,31 @@ take `@omit read` (no field on the composite's object type) and `@omit
 create` / `update` (no field on its input type, which serves both; writing
 the composite leaves the attribute NULL).
 
+### Composite types (`COMMENT ON TYPE`)
+
+| Tag | Effect |
+|---|---|
+| `@foreignKey (attribute, …) references [schema.]table (col, …)` | Give the composite's object type a relation field to the referenced row (repeatable). Append `\|@fieldName x` to name it; the default is the name a table's foreign key would get (`spotBySpotId`). |
+
+```sql
+CREATE TYPE app.spot_match AS (spot_id int, score float8);
+COMMENT ON TYPE app.spot_match IS
+  '@foreignKey (spot_id) references app.spots (id)|@fieldName spot';
+```
+
+A function returning `spot_match` (or a list, a column or an attribute of
+the type) then resolves the row in the same query:
+
+```graphql
+{ searchSpots(term: "pier") { score spot { id name } } }
+```
+
+The relation goes one way: `Spot` gets no field back, since values of the
+type are not stored rows it could list, and there are no relation filters.
+It is `null` when no row matches or row-level security hides it, and absent
+when the table is tagged `@omit` or outside the [contract](contracts.md). In
+the payload of a volatile function it sees the rows the function wrote.
+
 ### What `@omit read` hides
 
 A primary key or unique constraint that includes a column hidden from read
@@ -136,7 +161,7 @@ those on a real constraint.
 | `@deprecated [reason]` | Deprecate the generated field(s). |
 | `@connection` / `@connection off` | Declare a function returning `SETOF` a table as a connection (keep it a list), whatever `schema.function_connections` says. No effect on volatile functions. See [Set-returning functions](functions.md#connections). |
 | `@omit filter` / `@omit order` on a computed column | Keep the computed field, drop its `advanced_filters` filter field / orderBy values. |
-| `@filterable` / `@sortable` | Opt the computed column into filtering (`@filterable`) or ordering (`@sortable`) when `advanced_filters` runs in opt-in mode. |
+| `@filterable` / `@sortable` | Opt the computed column into filtering (`@filterable`) or ordering (`@sortable`) when `advanced_filters` runs in opt-in mode. A tagged function that [cannot be filtered or ordered by](filtering.md#computed-columns) is logged as a warning at schema build. |
 | `@anyelement <type>` | Resolve a polymorphic function's `anyelement` family to `<type>` (`integer`, `text[]`, `public.mood`, …): `anyelement`/`anynonarray`/`anyenum` become `<type>`, `anyarray` `<type>[]`, `anyrange`/`anymultirange` the range (multirange) over `<type>`. Untagged polymorphic functions are skipped. See [Function arguments](mutations.md#function-arguments). |
 | `@anycompatible <type>` | The same for the `anycompatible*` family. |
 

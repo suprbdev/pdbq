@@ -256,7 +256,7 @@ plugins:
     advanced_filters:
       # Relation filters (forward, reverse some/none/every and the <rel>Exists variants).
       relations: true
-      # Filtering and ordering by computed columns (single row-argument stable functions; needs schema.functions). Computed filters are not index-backed, so they bypass filters.indexed_only.
+      # Filtering and ordering by computed columns (stable functions of the row whose other arguments all have defaults; needs schema.functions). Computed filters are not index-backed, so they bypass filters.indexed_only.
       computed: true
       # One-level relational orderBy values (REL__COLUMN_ASC/_DESC); off as well when relations is off.
       relation_order: true

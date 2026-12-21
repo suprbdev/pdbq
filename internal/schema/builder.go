@@ -805,6 +805,7 @@ func (b *Builder) addTables() {
 	for _, t := range b.Catalog.Tables {
 		b.addRelations(t)
 	}
+	b.addCompositeRelations()
 	for _, t := range b.Catalog.Tables {
 		key := tableKey(t.Schema, t.Name)
 		b.addQueries(t, filterNames[key], orderNames[key], conditionNames[key])
@@ -889,6 +890,21 @@ func (b *Builder) addRelations(t *introspect.Table) {
 	}
 }
 
+// addCompositeRelations adds to the object type of every composite the
+// relation fields of its logical foreign keys (the foreignKey smart comment).
+// The referenced table gets no field back: a composite has no rows to list.
+func (b *Builder) addCompositeRelations() {
+	for _, ct := range b.Catalog.Composites {
+		obj := b.Objects[b.TypeForComposite[tableKey(ct.Schema, ct.Name)]]
+		row := &introspect.Table{Schema: ct.Schema, Name: ct.Name, Columns: ct.Fields}
+		for _, fk := range ct.ForeignKeys {
+			if f := b.forwardRelationField(row, fk); f != nil {
+				b.addRelationField(obj, f, "fieldName")
+			}
+		}
+	}
+}
+
 // forwardRelationField builds the relation field following fk from a row of
 // t, or nil when the referenced table is not in the schema: the referenced
 // row's object, or a connection over the referenced rows for a PERIOD key.
@@ -942,6 +958,8 @@ func describeField(f *Field) string {
 		return "the computed column " + f.Meta.Function.Schema + "." + f.Meta.Function.Name
 	case f.Meta.Kind == KindColumn:
 		return "a column field"
+	case f.Meta.Kind == KindCompositeField:
+		return "an attribute field"
 	}
 	return "a field"
 }

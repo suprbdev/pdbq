@@ -347,8 +347,9 @@ func functionFixtures() []*introspect.Function {
 // advanced_filters and nested_mutations plugins (nested_* ones too), contrib_*
 // against the contrib fixture catalog with the contrib plugin, aggregates_*
 // against buildAggregates, connections_* against buildConnections, omit_* against
-// buildOmit, nestedrow_* against buildNestedRows, singlerel_* against
-// buildSingleRelations through its plugins.
+// buildOmit, nestedrow_* against buildNestedRows, compositerel* against
+// buildCompositeRel, singlerel_* against buildSingleRelations through its
+// plugins.
 func TestGolden(t *testing.T) {
 	plain := build(t)
 	aggBuilt := buildAggregates(t)
@@ -360,6 +361,10 @@ func TestGolden(t *testing.T) {
 	computedSpatialBuilt := buildComputedSpatial(t)
 	connectionsBuilt := buildConnections(t)
 	nestedRowsBuilt := buildNestedRows(t)
+	compositeRelBuilt, err := buildCompositeRel(t, compositeRelCatalog(postMatchKey))
+	if err != nil {
+		t.Fatal(err)
+	}
 	singleBuilt, singleReg := buildSingleRelations(t)
 
 	files, err := filepath.Glob(filepath.Join("testdata", "*.graphql"))
@@ -392,6 +397,9 @@ func TestGolden(t *testing.T) {
 		}
 		if strings.HasPrefix(name, "nestedrow_") {
 			built = nestedRowsBuilt
+		}
+		if strings.HasPrefix(name, "compositerel") {
+			built = compositeRelBuilt
 		}
 		compileFn := compile.New(built).Compile
 		if strings.HasPrefix(name, "temporal") || strings.HasPrefix(name, "nested_") {

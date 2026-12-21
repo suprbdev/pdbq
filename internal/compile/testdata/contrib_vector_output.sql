@@ -10,6 +10,6 @@ GROUP BY ()
 -- args: [100]
 
 -- field: scaleVector
-SELECT (__fn.v)::text::json AS data FROM (SELECT "public"."scale_vector"("v" => $1::"ext".vector::"ext"."vector", "by" => $2::"pg_catalog"."float8") AS v) AS __fn
+SELECT (__fn.v)::text::json AS data FROM (SELECT "public"."scale_vector"("v" => $1::"ext".vector::"ext"."vector", "by" => $2::"pg_catalog"."float8") AS v OFFSET 0) AS __fn
 -- args: ["[1,2,3]",2]
 

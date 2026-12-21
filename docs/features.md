@@ -37,6 +37,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] Schema allowlist (`schema.schemas`)
 - [x] Composite types read into the catalog
 - [x] Composite-type columns mapped to GraphQL object types (matching `<Type>Input` on mutations; composite arrays included)
+- [x] Relations from composite values to table rows (`@foreignKey` on the type) — see [Smart comments](smart-comments.md#composite-types-comment-on-type)
 - [x] Domains surfaced as named scalars (`schema.domains`, on by default as in PostGraphile; described by the domain's comment and CHECK constraints; domains over domains, arrays of domains, composite attributes, function arguments and results) — see [Domains](domains.md)
 - [x] Function argument default values (omitted arguments take the `DEFAULT`; shown in the argument description) and `VARIADIC` arguments (a list)
 - [x] Functions with `OUT`/`INOUT`/`RETURNS TABLE` parameters (generated `<Function>Record` object types)
@@ -117,7 +118,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] Contrib operator sets respect `filters.indexed_only` per index hint (no unindexable operators; trigram operators/ordering only on GIN/GiST-indexed columns; unaccent and fuzzystrmatch operators, vector/bit distance thresholds, the earthdistance `point` surface and the ltree, hstore and intarray value filters and orderings only on allowlisted columns; each vector distance ordering only on columns led by an HNSW/IVFFlat index built for its metric; index hints matched by operator class; cube and earth thresholds and orderings only on GiST-indexed columns)
 - [x] Filtering across relations (`postsByAuthorId: {some: {title: {equalTo: ...}}}`) — built-in `advanced_filters` plugin: forward FK takes the parent's filter, reverse FK a `{some|none|every}` wrapper, compiled to EXISTS subqueries
 - [x] Filtering on relation existence (`postsByAuthorIdExists: true`, `userByAuthorIdExists: false`) — Boolean variant per relation, compiled to a bare `(NOT) EXISTS`
-- [x] Filtering/ordering on computed columns — built-in `advanced_filters` plugin (single-row-argument stable functions; not index-backed)
+- [x] Filtering/ordering on computed columns — built-in `advanced_filters` plugin (stable functions whose arguments after the row all have defaults, called with those defaults; not index-backed)
 - [x] `distinctOn` (column-enum arg on connections → `SELECT DISTINCT ON`; distinct-aware `totalCount`; first/offset pagination only)
 
 ## Mutations
@@ -250,7 +251,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] Built-in: `advanced_filters` (relation filters + computed-column filtering/ordering; halves toggle via `plugins.settings.advanced_filters.{relations,computed}`)
 - [x] Built-in: `aggregates` (connection, grouped, relational-order and relational-filter aggregates; off unless `aggregates.enabled` or an `@aggregates` table tag; see [Aggregates](aggregates.md))
 - [ ] Out-of-process plugins (go-plugin gRPC or wasm) — the existing hook interfaces are the contract either way
-- [x] Built-in: smart_comments plugin (`docs/smart-comments.md`) — `@omit` (per-action on tables, columns, FKs, unique constraints, functions), `@name`, `@fieldName`/`@foreignFieldName`, `@deprecated`, `@notNull`/`@nullable`, `@filterable`/`@sortable`, and logical `@primaryKey`/`@unique`/`@foreignKey` on views; `advanced_filters` honors the tags per object (`@omit filter,order` on relations/computed functions) and gains `relations_opt_in`/`computed_opt_in` for explicit opt-in (`@filterable` for filters, `@sortable` for orderings)
+- [x] Built-in: smart_comments plugin (`docs/smart-comments.md`) — `@omit` (per-action on tables, columns, FKs, unique constraints, functions), `@name`, `@fieldName`/`@foreignFieldName`, `@deprecated`, `@notNull`/`@nullable`, `@filterable`/`@sortable`, logical `@primaryKey`/`@unique`/`@foreignKey` on views, and `@foreignKey` on composite types; `advanced_filters` honors the tags per object (`@omit filter,order` on relations/computed functions) and gains `relations_opt_in`/`computed_opt_in` for explicit opt-in (`@filterable` for filters, `@sortable` for orderings)
 - [x] `@behavior` V5 tokens (`-* -select -insert -update -delete -filterBy -orderBy +filterBy +orderBy`, `+*` on `@enum` tables, aggregates and contract tokens; the legacy `-filter`/`-order` with a deprecation warning) and build-time warnings on unknown `@omit` actions and `@behavior` tokens — see [Smart comments](smart-comments.md#the-behavior-tag)
 - [x] One reference argument, `near: <Type>NearInput` (one field per column: PostGIS geometry, trigram/fuzzystrmatch text, pgvector, cube, earthdistance, hstore key); a distance or similarity ordering or score without its reference is an error — see [Contrib types](contrib.md#references-the-near-argument)
 
