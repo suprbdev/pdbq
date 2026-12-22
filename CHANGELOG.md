@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-22
+
 ### Fixed
 
 - `pdbq tune --measure` with the default limits could not reach its own
