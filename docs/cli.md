@@ -191,18 +191,28 @@ How it measures:
   own whose connections set `default_transaction_read_only`, so nothing can
   write. `--role` and `--claims` set the identity, as for `pdbq query`; row
   level security changes the cost of a query.
-- Pool sizes rise from half the estimate by half each step, up to
-  `--max-conns` and what the database has room for, and stop once
-  throughput gains less than 5% or p99 gets 50% worse. When an operation has
-  several root fields, `transactions.parallel_fields` 2 and 4 are tried at
-  the best size.
+- Pool sizes rise from half the estimate by half each step and stop once
+  throughput gains less than 5% or p99 gets 50% worse. The largest pool
+  tried is `--max-conns`, by default 1.5 times the estimate, so the search
+  can end above the estimate as well as below it; it is lowered to what the
+  database has room for and to the number of clients, as a pool larger than
+  the clients cannot be busy. The output says which of these limited it.
+  When an operation has several root fields, `transactions.parallel_fields`
+  2 and 4 are tried at the best size.
+- When only one pool size ran, or the best was the largest size tried and a
+  flag kept the search below the estimate, the suggestion stays the
+  estimate and a warning names the flag to raise. When the best is the
+  largest size tried above the estimate, a warning says that larger pools
+  may do better.
 - Every run warms up first (`--warmup`, 1s), then measures for `--run-time`
   (3s). Every setting runs `--rounds` times (3), in alternating order; the
   table shows the medians and the spread between rounds. The choice is the
   smallest setting whose rounds overlap those of the best, or for `balanced`
   and `small` whose median is within 5% or 10% of the best's; for `latency`
   the same on p99, with at most 4 clients.
-- `--concurrency` clients (32) send the operations. They share this
+- `--concurrency` clients send the operations, by default twice the largest
+  pool tried, at least 32 and at most 256 (at most 4 for `latency`). They
+  share this
   process's CPU with pdbq, which the output states; `GOMAXPROCS`, `GOGC` and
   `GOMEMLIMIT` are fitted as `serve` fits them.
 - `--max-time` (5m) bounds the whole measurement; the statement timeout of

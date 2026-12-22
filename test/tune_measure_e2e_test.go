@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -74,6 +75,36 @@ func TestTuneMeasure(t *testing.T) {
 	}
 	if !fields {
 		t.Error("parallel_fields was not measured although an operation has two root fields")
+	}
+
+	opts.MaxConns, opts.Concurrency = 2, 0
+	r, err = app.TuneMeasure(ctx, pdbq.TuneOptions{Goal: tune.Throughput, DBCPUs: 8}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.PoolBasis == tune.Measured || r.Pool != 16 || len(r.Warnings) == 0 || !strings.Contains(strings.Join(r.Warnings, "\n"), "only max_conns 2 was measured (limited by --max-conns)") {
+		t.Errorf("one pool size: pool %d [%s], warnings %q", r.Pool, r.PoolBasis, r.Warnings)
+	}
+	for _, s := range r.Suggestions {
+		if s.Name == "database.max_conns" && (s.Suggested != "16" || s.Basis == tune.Measured) {
+			t.Errorf("max_conns suggestion %+v, want the estimate of 16", s)
+		}
+	}
+
+	opts.MaxConns = 0
+	opts.Rounds = 1
+	r, err = app.TuneMeasure(ctx, pdbq.TuneOptions{Goal: tune.Throughput, DBCPUs: 2}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := r.WriteText(&b, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"pool sizes from 2 up to 6 (limited by --max-conns)", "32 clients in this process", "pdbq_db_pool_empty_acquire_wait_seconds_total"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("defaults: text lacks %q:\n%s", want, b.String())
+		}
 	}
 
 	opts.Ops = []pdbq.WorkloadOp{{Name: "broken", Query: `{ allUsers { nodes { nope } } }`}}

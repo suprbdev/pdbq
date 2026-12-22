@@ -12,6 +12,19 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- `pdbq tune --measure` with the default limits could not reach its own
+  estimate and then suggested a smaller pool with nothing measured above it.
+  `--max-conns` now defaults to 1.5 times the estimate and `--concurrency` to
+  twice the largest pool tried (32 to 256), the search is limited to the number
+  of clients, and the output says what limited it. When only one pool size ran,
+  or a flag kept the search below the estimate while the largest size tried
+  was the best, the suggestion stays the estimate with a warning naming the
+  flag to raise (#201).
+- The report of `App.Tune` carries the metrics namespace (`pdbq`), so
+  `WriteText(w, "")` names the right pool metric in a program that embeds pdbq.
+
 ## [1.9.0] - 2026-12-21
 
 ### Added

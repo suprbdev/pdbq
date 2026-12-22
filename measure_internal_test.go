@@ -178,3 +178,30 @@ func TestMeasuringPoolIsReadOnly(t *testing.T) {
 		t.Errorf("pool %d, config %+v", n, app.Config.TX)
 	}
 }
+
+func TestMeasureLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		goal               tune.Goal
+		maxConns, clients  int
+		estimate, room     int
+		limit, wantClients int
+		by                 string
+	}{
+		{"defaults above the estimate", tune.Throughput, 0, 0, 32, 90, 48, 96, "--max-conns"},
+		{"small estimate keeps 32 clients", tune.Balanced, 0, 0, 4, 90, 6, 32, "--max-conns"},
+		{"clients bounded", tune.Throughput, 0, 0, 200, 1000, 256, 256, "the number of clients"},
+		{"database room", tune.Throughput, 0, 0, 32, 20, 20, 40, "the database's room"},
+		{"flag", tune.Throughput, 16, 0, 32, 90, 16, 32, "--max-conns"},
+		{"too few clients", tune.Throughput, 48, 32, 32, 90, 32, 32, "the number of clients"},
+		{"latency", tune.Latency, 0, 0, 12, 90, 4, 4, "the number of clients"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := MeasureOptions{MaxConns: tc.maxConns, Concurrency: tc.clients}
+			limit, by := m.limits(tc.goal, tc.estimate, tc.room)
+			if limit != tc.limit || by != tc.by || m.Concurrency != tc.wantClients {
+				t.Errorf("limit %d by %s, %d clients; want %d by %s, %d clients", limit, by, m.Concurrency, tc.limit, tc.by, tc.wantClients)
+			}
+		})
+	}
+}
