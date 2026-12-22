@@ -32,11 +32,12 @@ type TuneOptions struct {
 // Tune changes nothing, neither in the process nor in the database.
 func (a *App) Tune(ctx context.Context, o TuneOptions) *tune.Report {
 	in := tune.Input{
-		Goal:     o.Goal,
-		Host:     tune.DetectHost(),
-		DBCPUs:   o.DBCPUs,
-		Replicas: o.Replicas,
-		MaxConns: int(a.Config.Database.MaxConns),
+		Goal:             o.Goal,
+		Host:             tune.DetectHost(),
+		DBCPUs:           o.DBCPUs,
+		Replicas:         o.Replicas,
+		MaxConns:         int(a.Config.Database.MaxConns),
+		MetricsNamespace: "pdbq",
 	}
 	var readErr error
 	if readErr = a.Connect(ctx); readErr == nil {

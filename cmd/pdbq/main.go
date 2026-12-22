@@ -543,10 +543,6 @@ no file and changes nothing in the database.`,
 				mo.Role, mo.Progress = role, cmd.ErrOrStderr()
 				maxprocs.FitQuota(app.Log)
 				memlimit.FitLimit(app.Log)
-				if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "pdbq tune --measure puts load on the database: up to %d connections and %d clients for up to %s.\n"+
-					"Do not run it against production. Ctrl-C stops it.\n", mo.MaxConns, mo.Concurrency, mo.MaxTime); err != nil {
-					return err
-				}
 				if r, err = app.TuneMeasure(signalContext(), o, mo); err != nil {
 					return err
 				}
@@ -554,7 +550,7 @@ no file and changes nothing in the database.`,
 			if format == "json" {
 				return r.WriteJSON(cmd.OutOrStdout())
 			}
-			return r.WriteText(cmd.OutOrStdout(), "pdbq")
+			return r.WriteText(cmd.OutOrStdout(), "")
 		},
 	}
 	cmd.Flags().StringVar(&goal, "goal", "balanced", "what to aim for: balanced, throughput, latency or small")
@@ -564,8 +560,8 @@ no file and changes nothing in the database.`,
 	cmd.Flags().StringVar(&measure, "measure", "", "replay the query operations of this directory of .graphql files (or persisted query JSON file) to measure the pool size and parallel_fields; puts load on the database")
 	cmd.Flags().StringVar(&role, "role", "", "with --measure: run the operations as this database role")
 	cmd.Flags().StringVar(&claimsJSON, "claims", "", "with --measure: claims as a JSON object, applied like a request's")
-	cmd.Flags().IntVar(&mo.Concurrency, "concurrency", 32, "with --measure: clients sending operations (at most 4 for --goal latency)")
-	cmd.Flags().IntVar(&mo.MaxConns, "max-conns", 16, "with --measure: largest pool tried")
+	cmd.Flags().IntVar(&mo.Concurrency, "concurrency", 0, "with --measure: clients sending operations (0: twice the largest pool, 32 to 256; at most 4 for --goal latency)")
+	cmd.Flags().IntVar(&mo.MaxConns, "max-conns", 0, "with --measure: largest pool tried (0: 1.5 times the estimate), within the database's room and the clients")
 	cmd.Flags().DurationVar(&mo.RunTime, "run-time", 3*time.Second, "with --measure: measured time of each run")
 	cmd.Flags().DurationVar(&mo.Warmup, "warmup", time.Second, "with --measure: warm-up before each run")
 	cmd.Flags().IntVar(&mo.Rounds, "rounds", 3, "with --measure: rounds over every setting tried")

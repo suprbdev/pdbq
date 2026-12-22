@@ -168,11 +168,13 @@ type MeasureOptions struct {
 	// ExecRequest; "" is the connection role.
 	Role   string
 	Claims map[string]any
-	// Concurrency is the number of clients sending operations (default 32;
-	// at most 4 for tune.Latency).
+	// Concurrency is the number of clients sending operations. 0 is twice
+	// the largest pool tried, at least 32 and at most 256; for tune.Latency
+	// it is at most 4.
 	Concurrency int
-	// MaxConns is the largest pool tried (default 16). It is lowered to
-	// what the database has room for.
+	// MaxConns is the largest pool tried. 0 is 1.5 times the estimated pool
+	// size. It is lowered to what the database has room for, and to
+	// Concurrency, as a pool larger than the clients cannot be busy.
 	MaxConns int
 	// RunTime is the measured time of each run (default 3s), after Warmup
 	// (default 1s).
@@ -187,16 +189,37 @@ type MeasureOptions struct {
 	Progress io.Writer
 }
 
-func (m *MeasureOptions) defaults(goal tune.Goal) {
+const (
+	// minClients and maxClients bound the default number of clients.
+	minClients, maxClients = 32, 256
+	// latencyClients is the most clients measuring for tune.Latency.
+	latencyClients = 4
+)
+
+// limits fills in the defaults of MaxConns and Concurrency from the
+// estimated pool size and the connections the database has room for, and
+// returns the largest pool to try and what limits it.
+func (m *MeasureOptions) limits(goal tune.Goal, estimate, room int) (int, string) {
+	if m.MaxConns <= 0 {
+		m.MaxConns = int(math.Ceil(float64(estimate) * 1.5))
+	}
+	limit, by := m.MaxConns, "--max-conns"
+	if room < limit {
+		limit, by = room, "the database's room"
+	}
 	if m.Concurrency <= 0 {
-		m.Concurrency = 32
+		m.Concurrency = min(maxClients, max(minClients, 2*limit))
 	}
 	if goal == tune.Latency {
-		m.Concurrency = min(m.Concurrency, 4)
+		m.Concurrency = min(m.Concurrency, latencyClients)
 	}
-	if m.MaxConns <= 0 {
-		m.MaxConns = 16
+	if m.Concurrency < limit {
+		limit, by = m.Concurrency, "the number of clients"
 	}
+	return limit, by
+}
+
+func (m *MeasureOptions) defaults() {
 	if m.RunTime <= 0 {
 		m.RunTime = 3 * time.Second
 	}
@@ -251,11 +274,19 @@ func (a *App) TuneMeasure(ctx context.Context, o TuneOptions, m MeasureOptions) 
 	if r.Server == nil {
 		return r, errors.New("measure: the database could not be read")
 	}
-	m.defaults(r.Goal)
+	m.defaults()
+	estimate := r.Pool
 	budget, why := tune.ConnectionBudget(r.Server.Limits)
-	limit := min(m.MaxConns, budget-1)
-	if limit < 2 {
+	if budget-1 < 2 {
 		return r, fmt.Errorf("measure: the database has room for %d connection(s) (%s)", budget, why)
+	}
+	limit, limitBy := m.limits(r.Goal, estimate, budget-1)
+	if limit < 2 {
+		return r, fmt.Errorf("measure: pools of at most %d connection(s) can be tried (%s); raise it", limit, limitBy)
+	}
+	if w := m.Progress; w != nil {
+		_, _ = fmt.Fprintf(w, "pdbq tune --measure puts load on the database: pools of up to %d connections, %s,\n"+
+			"for up to %s. Do not run it against production. Ctrl-C stops it.\n", limit, plural(m.Concurrency, "client"), m.MaxTime)
 	}
 	cat, err := a.LoadCatalog(ctx)
 	if err != nil {
@@ -295,7 +326,7 @@ func (a *App) TuneMeasure(ctx context.Context, o TuneOptions, m MeasureOptions) 
 		return run, true
 	}
 
-	start := max(2, min(limit, r.Pool/2))
+	start := max(2, min(limit, estimate/2))
 	progress := ms.opts.Progress
 	if progress != nil {
 		_, _ = fmt.Fprintf(progress, "warming up at max_conns %d\n", start)
@@ -307,6 +338,7 @@ func (a *App) TuneMeasure(ctx context.Context, o TuneOptions, m MeasureOptions) 
 		return r, err
 	}
 	var best *Measurement
+	reachedLimit := false
 	for conns := start; ; conns = min(limit, max(conns+1, int(math.Ceil(float64(conns)*1.5)))) {
 		run, ok := try(conns, 1)
 		if !ok {
@@ -319,6 +351,7 @@ func (a *App) TuneMeasure(ctx context.Context, o TuneOptions, m MeasureOptions) 
 			best = run
 		}
 		if conns >= limit {
+			reachedLimit = true
 			break
 		}
 	}
@@ -356,9 +389,27 @@ func (a *App) TuneMeasure(ctx context.Context, o TuneOptions, m MeasureOptions) 
 		return r, fmt.Errorf("measure: no setting ran without errors%s", stoppedSuffix(stopped))
 	}
 	pick.Chosen = true
-	a.applyMeasurement(r, pick, maxFields >= 2)
+	largest, sizes := 0, map[int]bool{}
+	for _, run := range runs {
+		largest = max(largest, run.MaxConns)
+		sizes[run.MaxConns] = true
+	}
+	keep := ""
+	switch {
+	case len(sizes) == 1:
+		keep = fmt.Sprintf("only max_conns %d was measured (limited by %s)", largest, limitBy)
+	case pick.MaxConns == largest && reachedLimit && limitBy != "the database's room" && largest < estimate:
+		keep = fmt.Sprintf("the largest pool measured, %d, was the best, and %s kept the search below the estimate of %d", largest, limitBy, estimate)
+	}
+	switch {
+	case keep != "":
+		r.Warn("%s: the suggested pool size stays the estimate; raise %s to measure larger pools", keep, raiseFlag(limitBy))
+	case pick.MaxConns == largest && reachedLimit && limitBy != "the database's room":
+		r.Warn("the largest pool measured, %d, was the best: larger pools may do better; raise %s to measure them", largest, raiseFlag(limitBy))
+	}
+	a.applyMeasurement(r, pick, maxFields >= 2, keep == "")
 	r.Measurements = runs
-	r.Sections = append(r.Sections, measuredSection(runs, m, r.Goal))
+	r.Sections = append(r.Sections, measuredSection(runs, m, r.Goal, start, limit, limitBy))
 	if sizes, err := a.tableSizes(ctx); err == nil {
 		r.Sections = append(r.Sections, tune.Section{Title: "Largest tables", Lines: sizes.lines()})
 		switch n, known := sizes.largest(); {
@@ -377,6 +428,14 @@ func (a *App) TuneMeasure(ctx context.Context, o TuneOptions, m MeasureOptions) 
 		}
 	}
 	return r, nil
+}
+
+// raiseFlag names the flag that lifts a limit described by limitBy.
+func raiseFlag(limitBy string) string {
+	if limitBy == "the number of clients" {
+		return "--concurrency"
+	}
+	return "--max-conns"
 }
 
 func stoppedSuffix(s string) string {
@@ -437,19 +496,13 @@ func cmpFloat(a, b float64) int {
 	return 0
 }
 
-// applyMeasurement replaces the estimated pool and parallel_fields
-// suggestions of r with the measured ones.
-func (a *App) applyMeasurement(r *tune.Report, pick *Measurement, fieldsMeasured bool) {
-	r.Pool, r.PoolBasis = pick.MaxConns, tune.Measured
-	pool := tune.Suggestion{Name: "database.max_conns", Kind: tune.Config, Basis: tune.Measured,
-		Suggested: strconv.Itoa(pick.MaxConns),
-		Reason:    fmt.Sprintf("Best for %s among the measured pool sizes (see Measured): %.0f operations/s, p99 %.1f ms.", r.Goal, pick.medianRPS(), pick.medianP99())}
-	for _, s := range r.Suggestions {
-		if s.Name == pool.Name {
-			pool.Current, pool.From = s.Current, s.From
-		}
+// applyMeasurement replaces the estimated pool size, when poolMeasured, and
+// parallel_fields suggestions of r with the measured ones, and derives the
+// other settings of pdbq from the pool size again.
+func (a *App) applyMeasurement(r *tune.Report, pick *Measurement, fieldsMeasured, poolMeasured bool) {
+	if poolMeasured {
+		a.applyPool(r, pick)
 	}
-	r.Replace(pool)
 	r.Suggestions = slices.DeleteFunc(r.Suggestions, func(s tune.Suggestion) bool {
 		return s.Name == "transactions.parallel_fields" || s.Name == "incremental.max_responses"
 	})
@@ -461,8 +514,24 @@ func (a *App) applyMeasurement(r *tune.Report, pick *Measurement, fieldsMeasured
 	}
 }
 
-func measuredSection(runs []*Measurement, m MeasureOptions, goal tune.Goal) tune.Section {
+// applyPool replaces the estimated pool size of r with pick's.
+func (a *App) applyPool(r *tune.Report, pick *Measurement) {
+	r.Pool, r.PoolBasis = pick.MaxConns, tune.Measured
+	pool := tune.Suggestion{Name: "database.max_conns", Kind: tune.Config, Basis: tune.Measured,
+		Suggested: strconv.Itoa(pick.MaxConns),
+		Reason:    fmt.Sprintf("Best for %s among the measured pool sizes (see Measured): %.0f operations/s, p99 %.1f ms.", r.Goal, pick.medianRPS(), pick.medianP99())}
+	for _, s := range r.Suggestions {
+		if s.Name == pool.Name {
+			pool.Current, pool.From = s.Current, s.From
+		}
+	}
+	r.Replace(pool)
+}
+
+func measuredSection(runs []*Measurement, m MeasureOptions, goal tune.Goal, start, limit int, limitBy string) tune.Section {
 	lines := []string{
+		fmt.Sprintf("pool sizes from %d up to %d (limited by %s), stopping once a larger one gains", start, limit, limitBy),
+		"less than 5% or p99 gets 50% worse;",
 		fmt.Sprintf("%s in this process, sharing its CPU with pdbq; %s per run after %s of warm-up;",
 			plural(m.Concurrency, "client"), m.RunTime, m.Warmup),
 		fmt.Sprintf("medians of up to %d rounds in alternating order; read-only transactions. A difference", m.Rounds),
