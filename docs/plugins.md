@@ -2,7 +2,7 @@
 
 > **Experimental.** The Go embedding and plugin API (the `pdbq` package, the hook interfaces and the pdbcore packages they expose) is outside the 1.0 compatibility promise and may change in a minor release. See [Compatibility and versioning](compatibility.md#experimental-features).
 
-pdbq v1 plugins are **compile-time**: a plugin is any Go type implementing
+A **compile-time** plugin is any Go type implementing
 one or more hook interfaces, registered in an ordered registry. Third
 parties embed pdbq as a library:
 
@@ -15,8 +15,125 @@ app.Serve(ctx)
 its own: two plugins, a custom route and the GraphQL handler in one binary.
 See [Embedding](#embedding-custom-routes-next-to-graphql).
 
-(Out-of-process plugins — go-plugin/wasm — are a possible future direction; these interfaces
-are the contract either way.)
+Plugins can also be [loaded at startup](#loading-plugins-at-startup) by the released
+binary. Those use a contract of their own, not the interfaces below.
+
+## Loading plugins at startup
+
+> **Experimental.** See [Compatibility and versioning](compatibility.md#experimental-features).
+
+The released `pdbq` binary and image can load plugins when they start, without a
+custom build. A loaded plugin can do three things:
+
+| Part | What it does |
+|---|---|
+| `tags` | adds [smart comments](smart-comments.md) to tables, columns, constraints and functions, by pattern |
+| `names` | changes generated names |
+| `request` | sees every operation before it runs, and can refuse it or add transaction-local settings |
+
+Anything else, such as wrapping SQL compilation, needs the Go API described in
+the rest of this page.
+
+A plugin is a directory with a `plugin.yaml`:
+
+```yaml
+api: 1
+name: tenant_guard
+version: 1.0.0
+description: Requires a tenant claim and passes it to SQL.
+products: [pdbq]
+module: {file: plugin.wasm, sha256: "<hash of plugin.wasm>"}
+tags:
+  - {column: "public.*.password_hash", tags: ["@omit"]}
+names:
+  pdbq: [all_rows_field]
+request:
+  claims: [tenant]
+  settings: [app.tenant]
+```
+
+`names` and `request` need code: a WebAssembly module, which runs in a sandbox
+without access to files, the network or the environment. A plugin with only
+`tags` has no module. In Go, the module is a small program:
+
+```go
+package main
+
+import (
+	"github.com/suprbdev/pdbcore/inflect"
+	"github.com/suprbdev/pdbcore/plugin/wasm/guest"
+)
+
+func init() {
+	guest.Register(guest.Plugin{
+		Inflect: func(_ inflect.Kind, in inflect.Input, name string) string {
+			return "list" + inflect.UpperCamel(in.Table)
+		},
+		BeforeRequest: func(q guest.Request) guest.Decision {
+			tenant := q.Claims["tenant"]
+			if tenant == "" {
+				return guest.Decision{Reject: true, Reason: "no_tenant", Message: "a tenant claim is required"}
+			}
+			return guest.Decision{Settings: map[string]string{"app.tenant": tenant}}
+		},
+	})
+}
+
+func main() {}
+```
+
+```console
+$ GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o plugin.wasm .
+$ sha256sum plugin.wasm            # goes into plugin.yaml
+$ pdbq plugins inspect .            # what it asks for, and the configuration to paste
+```
+
+`pdbq plugins inspect` prints the entry that loads the plugin, with its hash:
+
+```yaml
+plugins:
+  load:
+    - path: /plugins/tenant_guard
+      sha256: "<hash of plugin.yaml>"
+      allow: [tags, names, request]
+```
+
+`allow` must list every part the plugin has. `plugin.yaml` holds the hash of the
+module, so the one hash covers both files. See
+[Configuration](configuration.md#the-knobs) for the other keys, and the
+[design](https://github.com/suprbdev/pdbcore/blob/main/docs/plugins-design.md)
+for the whole contract: settings, allowed tags, limits and security rules.
+
+- **A problem with a plugin stops pdbq from starting:** a wrong hash, a missing
+  grant, an unknown setting. `pdbq config validate` finds these without running
+  the plugin.
+- **Tags** apply before [contracts](contracts.md). A plugin cannot show what a
+  comment in the database hides. A table it takes out of a contract with
+  `@behavior -contract:<name>` is gone from that contract.
+- **Names** are asked for once per name, for the kinds listed. A name that fails
+  or comes back empty fails the build. In watch mode the previous schema stays.
+- **Requests.** The hook runs after authentication, and after the request hooks of
+  compiled-in plugins. It sees the operation's name and type, the contract, the role,
+  the root fields (`allUsers`), each once, and the claims and headers that `plugin.yaml`
+  lists. Fields nested below a root field are not listed, so do not use the hook to
+  decide who may read a table: that is what [roles and row-level
+  security](rls.md) are for.
+- **A refusal** has the code `operation_rejected` and the plugin's reason:
+
+```json
+{"errors": [{"message": "a tenant claim is required",
+  "extensions": {"code": "operation_rejected", "reason": "no_tenant"}}]}
+```
+
+- **A failure** of the hook, such as a crash or a timeout, refuses the operation
+  with `internal`. The log has the details.
+- A WebSocket operation has the headers of the handshake. A subscription is
+  checked once, when it starts, not for every event.
+- Settings from a plugin follow the rules of `pgexec.ValidateSetting`: it cannot set
+  the role, the claims or a limit.
+- `pdbq schema check` compares the database only. To notice what a new version of a
+  plugin changes, compare the output of `pdbq schema print`.
+- [Metrics](metrics.md) count and time every call.
 
 ## Hook surfaces
 

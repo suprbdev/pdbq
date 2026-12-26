@@ -296,6 +296,24 @@ plugins:
       max_depth: 3
       # Maximum nested operations (each list item counting once) per root field.
       max_operations: 50
+  # Plugins to load at startup. Entries are {path, sha256, allow, name, priority, settings}: the plugin's directory, the hash of its plugin.yaml, what it may do (tags, names, request), and optionally another name, another priority and its settings.
+  load: []
+  # Limits of every loaded plugin.
+  limits:
+    # Memory of one plugin instance.
+    memory_bytes: 67108864
+    # Time of one call of a plugin.
+    call_timeout: "100ms"
+    # Time to start one plugin instance.
+    start_timeout: "5s"
+    # Time of all calls of one plugin while one API is built.
+    build_timeout: "10s"
+    # Instances of one plugin, which is the number of calls it runs at the same time; 0 means GOMAXPROCS.
+    instances: 0
+  # Directory keeping compiled plugin modules between starts; empty compiles them at every start. Whoever can write to it can run code in the server.
+  cache_dir: ""
+  # Load plugins without checking their hashes. For plugin development only.
+  unverified: false
 
 log:
   # Log level: debug, info, warn, error.

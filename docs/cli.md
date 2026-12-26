@@ -5,7 +5,8 @@ pdbq serve                                run the API server
 pdbq query [QUERY|-] [flags]              one-off query, JSON to stdout
 pdbq schema dump|check|print              schema cache + SDL tools
 pdbq config init|validate|example         configuration tools
-pdbq plugins list                         registered plugins + hooks
+pdbq plugins list                         registered and loaded plugins + hooks
+pdbq plugins inspect DIR                  what a plugin asks for, and how to load it
 pdbq tune [--goal G] [--db-cpus N] [--replicas N]   suggested server settings
 ```
 
@@ -257,3 +258,21 @@ nested_mutations     priority=200  enabled  hooks: schema, compile
 The status is the effective state: `disabled` for a plugin named in
 `plugins.disabled`, and for `simple_names` until
 `plugins.settings.simple_names.enabled` is `true`.
+
+[Loaded plugins](plugins.md#loading-plugins-at-startup) follow the built-in ones, with
+the parts they have, their version, grants and the hash of their `plugin.yaml`:
+
+```console
+tenant_guard         priority=300  enabled  hooks: tags, names, request; loaded: version="1.0.0" allow=tags,names,request sha256=…
+```
+
+## pdbq plugins inspect
+
+```console
+$ pdbq plugins inspect /plugins/tenant_guard
+```
+
+Prints what the plugin in that directory asks for (tags, kinds of names, claims,
+headers, database settings) and the `plugins.load` entry that loads it. It does not
+run the plugin and needs no configuration. The entry has the hash of the files as
+they are, so check that they come from someone you trust first.

@@ -12,6 +12,18 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- **Plugins loaded at startup** (experimental): `plugins.load` loads plugins from
+  directories, without a custom build. They can add smart tags, change generated
+  names, and refuse requests or add transaction-local settings. Their code is a
+  WebAssembly module that runs in a sandbox, pinned by hash. See
+  [Loading plugins at startup](docs/plugins.md#loading-plugins-at-startup).
+- `pdbq plugins inspect DIR` shows what a plugin asks for and how to load it.
+  `pdbq plugins list` and `pdbq config validate` cover loaded plugins.
+- `pdbq_plugin_calls_total` and `pdbq_plugin_call_duration_seconds`.
+- Go API: `App.LoadedPlugins`. `exec.Operation.Headers` and `ExecRequest.Headers`: the headers of the HTTP request, for request hooks.
+
 ## [1.9.1] - 2026-12-22
 
 ### Fixed

@@ -140,6 +140,14 @@ same names: `limits.*` (`max_body_bytes`, `max_depth`, `max_cost`,
 | `watch.channel` | `pdbq_ddl` | NOTIFY channel used by the DDL event trigger |
 | `errors.detail` | `prod` | `dev` exposes full PG error detail; `strict` hides even constraint-violation messages; status and `extensions.code` never change ([errors.md](errors.md)) |
 | `plugins.disabled` | `[]` | built-in plugin names to disable: `smart_comments`, `simple_names`, `advanced_filters`, `postgis`, `contrib`, `aggregates`, `nested_mutations`; any other name is an error (with a "did you mean" hint) |
+| `plugins.load` | `[]` | plugins to [load at startup](plugins.md#loading-plugins-at-startup): entries of `path`, `sha256` (of `plugin.yaml`), `allow` (`tags`, `names`, `request`), and optionally `name`, `priority` (51 to 999) and `settings`; set in the file, not in the environment |
+| `plugins.limits.memory_bytes` | `67108864` | memory of one instance of a loaded plugin; the most a plugin can use is this times `instances` |
+| `plugins.limits.call_timeout` | `100ms` | time of one call of a loaded plugin |
+| `plugins.limits.start_timeout` | `5s` | time to start one instance |
+| `plugins.limits.build_timeout` | `10s` | time of all naming calls of one plugin while one schema is built |
+| `plugins.limits.instances` | `0` | calls a plugin runs at the same time; `0` means `GOMAXPROCS` |
+| `plugins.cache_dir` | `""` | directory keeping compiled modules between starts; refused when another user can write to it, since that would let them run code in the server |
+| `plugins.unverified` | `false` | load plugins without checking hashes, for plugin development only; warns at every start |
 | `plugins.settings.simple_names.enabled` | `false` | short names (`users`, `user(id:)`, `updateUser`, `author`, `posts`) instead of PostGraphile v4's (`allUsers`, `userById`, `updateUserById`, `userByAuthorId`, `postsByAuthorId`); see [Plugins](plugins.md#worked-example-1-simple_names) |
 | `plugins.settings.advanced_filters.relations` | `true` | relation filters (forward, reverse `some`/`none`/`every`, `<rel>Exists`); see [Filtering](filtering.md) |
 | `plugins.settings.advanced_filters.computed` | `true` | filtering and ordering by computed columns whose arguments after the row all have defaults (not index-backed: bypasses `filters.indexed_only`); see [Computed columns](filtering.md#computed-columns) |

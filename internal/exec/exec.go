@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"maps"
 	"net"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,6 +52,8 @@ type Operation struct {
 	// operation, so a BeforeOperation hook may add to it. Names must pass
 	// pgexec.ValidateSetting; an operation that runs SQL fails otherwise.
 	Settings map[string]string
+	// Headers are Request.Headers; they must not be modified.
+	Headers http.Header
 	// Role is the database role this operation runs as ("" = no switch).
 	Role string
 	// StatementTimeout is Request.StatementTimeout; hooks may change it.
@@ -300,6 +303,9 @@ type Request struct {
 	// Operation.Settings); they win over Options.Settings.
 	Settings map[string]string
 	Role     string
+	// Headers are the headers of the HTTP request, for request hooks. A
+	// WebSocket operation has those of the handshake.
+	Headers http.Header
 	// PartialMutations asks to run each root field of a mutation operation in
 	// its own savepoint. It is rejected while Options.PartialMutations is off
 	// and ignored for queries.
@@ -446,6 +452,7 @@ func (e *Executor) prepare(ctx context.Context, req Request) (context.Context, *
 		Vars:             vars,
 		Claims:           req.Claims,
 		Settings:         settings,
+		Headers:          req.Headers,
 		Role:             req.Role,
 		StatementTimeout: req.StatementTimeout,
 		Partial:          req.PartialMutations && opDef.Operation == ast.Mutation,
