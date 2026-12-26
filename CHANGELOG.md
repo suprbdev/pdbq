@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-26
+
 ### Added
 
 - **Plugins loaded at startup** (experimental): `plugins.load` loads plugins from
