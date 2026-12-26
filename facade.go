@@ -12,6 +12,7 @@ import (
 	"github.com/suprbdev/pdbcore/confx"
 	"github.com/suprbdev/pdbcore/introspect"
 	"github.com/suprbdev/pdbcore/pgexec"
+	"github.com/suprbdev/pdbcore/plugin/loader"
 	"github.com/suprbdev/pdbcore/watch"
 	"github.com/suprbdev/pdbq/internal/compile"
 	"github.com/suprbdev/pdbq/internal/config"
@@ -77,6 +78,9 @@ type (
 	RequestHook    = plugin.RequestHook
 	PluginRegistry = plugin.Registry
 )
+
+// LoadedPlugin describes a plugin of plugins.load (see [App.LoadedPlugins]).
+type LoadedPlugin = loader.Info
 
 // Types referenced by hook signatures and the executor.
 type (
@@ -280,7 +284,7 @@ func (a *App) buildContractServer(ctx context.Context, cat *introspect.Catalog, 
 		if err != nil {
 			return nil, err
 		}
-		srv, err := server.New(a.Config, authn, a.executor(built, a.instrumentsFor(ct.Name)), built.SDL, a.Log)
+		srv, err := server.New(a.Config, authn, a.executor(built, a.instrumentsFor(ct.Name), ct.Name), built.SDL, a.Log)
 		if err != nil {
 			return nil, err
 		}
@@ -322,7 +326,7 @@ func (a *App) buildContractServer(ctx context.Context, cat *introspect.Catalog, 
 					a.Log.Error("watch: schema rebuild failed", "contract", ct.Name, "err", err)
 					continue
 				}
-				servers[i].Swap(a.executor(nb, a.instrumentsFor(ct.Name)), nb.SDL)
+				servers[i].Swap(a.executor(nb, a.instrumentsFor(ct.Name), ct.Name), nb.SDL)
 			}
 			a.installLive(wctx, tracker)
 		})

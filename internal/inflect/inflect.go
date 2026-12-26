@@ -82,6 +82,21 @@ const (
 	KindListField Kind = "list_field"
 )
 
+// Kinds lists every kind.
+var Kinds = []Kind{
+	KindTypeName, KindAllRowsField, KindRowByPKField, KindRowByUniqueField, KindRowByNodeIDField,
+	KindFieldName, KindEnumTypeName, KindEnumValueName, KindFilterTypeName, KindConditionTypeName,
+	KindOrderByTypeName, KindDistinctOnTypeName, KindCreateMutation, KindUpdateMutation,
+	KindDeleteMutation, KindUpdateByUniqueMutation, KindDeleteByUniqueMutation,
+	KindUpdateByNodeIDMutation, KindDeleteByNodeIDMutation, KindUpsertMutation,
+	KindUpsertByUniqueMutation, KindCreateManyMutation, KindUpdateManyMutation,
+	KindDeleteManyMutation, KindCreateInput, KindPatchInput, KindPayloadTypeName,
+	KindPayloadDeletedNodeID, KindRelationForward, KindRelationBackward, KindRelationBackwardOne,
+	KindRelationForwardMany, KindFunctionField, KindFunctionInput, KindFunctionPayload,
+	KindComputedField, KindFunctionRecord, KindDomainTypeName, KindFunctionResultField,
+	KindMutationInput, KindManyPayloadTypeName, KindListField,
+}
+
 // Default is the built-in PostGraphile-flavoured verbose naming.
 func Default(kind Kind, in Input) string {
 	switch kind {

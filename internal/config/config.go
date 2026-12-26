@@ -64,7 +64,6 @@ type (
 	Claims   = confx.Claims
 	Watch    = confx.Watch
 	Errors   = confx.Errors
-	Plugins  = confx.Plugins[PluginSettings]
 	Log      = confx.Log
 	Metrics  = confx.Metrics
 	Contract = confx.Contract
@@ -75,6 +74,13 @@ type (
 	// settings.
 	Aggregates = aggregates.Settings
 )
+
+// Plugins is the plugins section: the built-in plugins, and the ones loaded
+// at startup.
+type Plugins struct {
+	confx.Plugins[PluginSettings] `koanf:",squash"`
+	confx.PluginLoading           `koanf:",squash"`
+}
 
 // PluginSettings is the plugins.settings section: one typed section per
 // configurable built-in plugin. The aggregates plugin is configured by the
@@ -358,9 +364,12 @@ func DefaultConfig() Config {
 		TX:         TX{Isolation: "read_committed", ParallelFields: 1, Partial: Partial{MaxItems: 1000}},
 		Watch:      Watch{PollInterval: 5 * time.Second, Channel: "pdbq_ddl"},
 		Errors:     Errors{Detail: "prod"},
-		Plugins:    Plugins{Settings: DefaultPluginSettings()},
-		Log:        Log{Level: "info", Format: "text"},
-		Metrics:    confx.DefaultMetrics(),
+		Plugins: Plugins{
+			Plugins:       confx.Plugins[PluginSettings]{Settings: DefaultPluginSettings()},
+			PluginLoading: confx.DefaultPluginLoading(),
+		},
+		Log:     Log{Level: "info", Format: "text"},
+		Metrics: confx.DefaultMetrics(),
 	}
 }
 
@@ -423,7 +432,8 @@ func (c *Config) ConnectionIdentity() {
 // in a script, so quotes and markup must not pass.
 var publicPath = regexp.MustCompile(`^(/[A-Za-z0-9_.~-]+)+$`)
 
-// Validate checks cross-field invariants.
+// Validate checks cross-field invariants, except those that take reading the
+// files of plugins.load, which pdbq.App.LoadedPlugins reports.
 func (c *Config) Validate() error {
 	var errs []string
 	errs = append(errs, confx.ValidateDatabase(c.Database)...)
@@ -506,7 +516,10 @@ func (c *Config) Validate() error {
 			errs = append(errs, "contracts require the smart_comments plugin: it removes the columns a contract hides (remove smart_comments from plugins.disabled)")
 		}
 	}
-	errs = append(errs, confx.ValidatePluginNames(c.Plugins.Disabled, BuiltinPluginNames)...)
+	errs = append(errs, confx.ValidatePluginLoading(c.Plugins.PluginLoading)...)
+	if len(c.Plugins.Load) == 0 {
+		errs = append(errs, confx.ValidatePluginNames(c.Plugins.Disabled, BuiltinPluginNames)...)
+	}
 	errs = append(errs, c.Aggregates.Validate()...)
 	errs = append(errs, c.Plugins.Settings.Validate()...)
 	return confx.InvalidConfig(errs)

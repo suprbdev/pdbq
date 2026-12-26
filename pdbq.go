@@ -22,6 +22,7 @@ import (
 	"github.com/suprbdev/pdbcore/introspect"
 	"github.com/suprbdev/pdbcore/metrics"
 	"github.com/suprbdev/pdbcore/pgexec"
+	"github.com/suprbdev/pdbcore/plugin/loader"
 	"github.com/suprbdev/pdbq/internal/compile"
 	"github.com/suprbdev/pdbq/internal/config"
 	"github.com/suprbdev/pdbq/internal/exec"
@@ -80,6 +81,14 @@ type App struct {
 	// flag is shared by every executor the App builds — flipping it at
 	// runtime survives watch-mode schema swaps.
 	readOnly atomic.Bool
+
+	// plugins are the plugins of plugins.load and pluginsErr what is wrong
+	// with them; pluginSet holds them once started.
+	plugins       *loader.Plugins
+	pluginsErr    error
+	pluginMu      sync.Mutex
+	pluginSet     atomic.Pointer[loader.Set]
+	observePlugin loader.Observer
 }
 
 // Option customizes an App.
@@ -129,6 +138,14 @@ func New(cfg config.Config, opts ...Option) *App {
 		}
 	}
 	a.readOnly.Store(cfg.Server.ReadOnly)
+	a.plugins, a.pluginsErr = readPlugins(cfg)
+	if len(cfg.Plugins.Load) > 0 && a.metricsErr == nil {
+		if a.metricsReg != nil {
+			a.observePlugin, a.metricsErr = metrics.RegisterPluginsOn(a.metricsReg, "pdbq")
+		} else {
+			a.observePlugin, a.metricsErr = a.metrics.RegisterPlugins()
+		}
+	}
 	return a
 }
 
@@ -318,7 +335,7 @@ func (a *App) WatchReady() <-chan struct{} {
 
 // Close stops any running schema watcher and waits for it to release its
 // connection, closes subscription WebSockets and the LISTEN connection, then
-// closes the pool. It is idempotent, needs no prior Serve or
+// stops the loaded plugins and closes the pool. It is idempotent, needs no prior Serve or
 // Handler call, and does not require the context given to them to be
 // cancelled first.
 func (a *App) Close() {
@@ -330,6 +347,7 @@ func (a *App) Close() {
 	for _, stop := range stops {
 		stop()
 	}
+	a.closePlugins()
 	if a.pool != nil {
 		a.pool.Close()
 	}
@@ -355,14 +373,25 @@ func (a *App) LoadCatalog(ctx context.Context) (*introspect.Catalog, error) {
 	return cat, nil
 }
 
-// BuildSchema runs the full pipeline: catalog hooks -> inflection -> default
-// generation -> schema hooks -> SDL validation.
+// BuildSchema runs the full pipeline: tags of the loaded plugins -> catalog
+// hooks -> inflection -> default generation -> schema hooks -> SDL validation.
 func (a *App) BuildSchema(ctx context.Context, cat *introspect.Catalog) (*schema.Built, error) {
+	plugins, err := a.runningPlugins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	plugins.ApplyTags(cat)
+	return a.buildSchema(ctx, plugins, cat)
+}
+
+func (a *App) buildSchema(ctx context.Context, plugins *loader.Set, cat *introspect.Catalog) (*schema.Built, error) {
+	naming := plugins.Begin(ctx)
+	names := plugin.NewRegistry(append(a.Registry.All(), naming.Plugins()...)...)
 	disabled := a.Config.DisabledPlugins()
 	if err := a.Registry.TransformCatalog(ctx, disabled, cat); err != nil {
 		return nil, fmt.Errorf("catalog hooks: %w", err)
 	}
-	b := schema.New(cat, a.Registry.Inflector(disabled), schema.Options{
+	b := schema.New(cat, names.Inflector(disabled), schema.Options{
 		FilterIndexedOnly:   a.Config.Filters.IndexedOnly,
 		AllowColumns:        a.Config.Filters.AllowColumns,
 		Functions:           a.Config.Schema.Functions,
@@ -383,6 +412,9 @@ func (a *App) BuildSchema(ctx context.Context, cat *introspect.Catalog) (*schema
 		return nil, fmt.Errorf("schema hooks: %w", err)
 	}
 	built, err := b.Build()
+	if err := naming.Err(); err != nil {
+		return nil, err
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -402,13 +434,21 @@ func (a *App) BuildContractSchema(ctx context.Context, cat *introspect.Catalog, 
 	if err != nil {
 		return nil, err
 	}
+	plugins, err := a.runningPlugins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(a.Config.Plugins.Load) > 0 {
+		cat = cat.Clone()
+		plugins.ApplyTags(cat)
+	}
 	view, sum, err := ct.Spec().View(cat)
 	if err != nil {
 		return nil, err
 	}
 	a.Log.Debug("contract view", "contract", name, "hidden_tables", sum.Tables, "hidden_columns", sum.Columns,
 		"hidden_functions", sum.Functions, "hidden_foreign_keys", sum.ForeignKeys)
-	built, err := a.BuildSchema(ctx, view)
+	built, err := a.buildSchema(ctx, plugins, view)
 	if err != nil {
 		return nil, fmt.Errorf("contract %s: %w", name, err)
 	}
@@ -417,16 +457,19 @@ func (a *App) BuildContractSchema(ctx context.Context, cat *introspect.Catalog, 
 
 // Executor assembles the request executor for a built schema.
 func (a *App) Executor(built *schema.Built) *exec.Executor {
-	return a.executor(built, a.instruments)
+	return a.executor(built, a.instruments, "")
 }
 
-func (a *App) executor(built *schema.Built, instruments *exec.Metrics) *exec.Executor {
+func (a *App) executor(built *schema.Built, instruments *exec.Metrics, contract string) *exec.Executor {
 	disabled := a.Config.DisabledPlugins()
 	compiler := compile.New(built)
 	compileFn := a.Registry.CompileChain(disabled, compiler.Compile)
 	var hooks []exec.RequestHook
 	for _, h := range a.Registry.RequestHooks(disabled) {
 		hooks = append(hooks, h)
+	}
+	if len(a.Config.Plugins.Load) > 0 {
+		hooks = append(hooks, loadedRequests{app: a, contract: contract})
 	}
 	iso, err := pgexec.ParseIsolation(a.Config.TX.Isolation)
 	if err != nil {

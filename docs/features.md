@@ -17,6 +17,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - `@anyelement` and `@anycompatible` polymorphic function resolution: Recent.
 - Watch mode (`watch.enabled`): A development convenience, not a production feature.
 - The Go embedding and plugin API: see [Plugin author guide](plugins.md).
+- Loaded plugins (`plugins.load`): see [Loading plugins at startup](plugins.md#loading-plugins-at-startup).
 
 ## Introspection (pg_catalog)
 
@@ -258,7 +259,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] Built-in: `contrib` (full-text, pg_trgm, unaccent, fuzzystrmatch, hstore, ltree, intarray, range, inet and cube operators; rank, similarity, Levenshtein, pgvector, cube and earthdistance distance ordering and scores, distance thresholds; ltree, hstore and intarray value fields, filters and ordering; `plugins.settings.contrib.{filters,ordering}`)
 - [x] Built-in: `advanced_filters` (relation filters + computed-column filtering/ordering; halves toggle via `plugins.settings.advanced_filters.{relations,computed}`)
 - [x] Built-in: `aggregates` (connection, grouped, relational-order and relational-filter aggregates; off unless `aggregates.enabled` or an `@aggregates` table tag; see [Aggregates](aggregates.md))
-- [ ] Out-of-process plugins (go-plugin gRPC or wasm) — the existing hook interfaces are the contract either way
+- [x] Plugins loaded at startup (experimental): smart tags, names and a request hook from a directory with an optional sandboxed WebAssembly module — see [Loading plugins at startup](plugins.md#loading-plugins-at-startup)
 - [x] Built-in: smart_comments plugin (`docs/smart-comments.md`) — `@omit` (per-action on tables, columns, FKs, unique constraints, functions), `@name`, `@fieldName`/`@foreignFieldName`, `@deprecated`, `@notNull`/`@nullable`, `@filterable`/`@sortable`, logical `@primaryKey`/`@unique`/`@foreignKey` on views, and `@foreignKey` on composite types; `advanced_filters` honors the tags per object (`@omit filter,order` on relations/computed functions) and gains `relations_opt_in`/`computed_opt_in` for explicit opt-in (`@filterable` for filters, `@sortable` for orderings)
 - [x] `@behavior` V5 tokens (`-* -select -insert -update -delete -filterBy -orderBy +filterBy +orderBy`, `+*` on `@enum` tables, aggregates and contract tokens; the legacy `-filter`/`-order` with a deprecation warning) and build-time warnings on unknown `@omit` actions and `@behavior` tokens — see [Smart comments](smart-comments.md#the-behavior-tag)
 - [x] One reference argument, `near: <Type>NearInput` (one field per column: PostGIS geometry, trigram/fuzzystrmatch text, pgvector, cube, earthdistance, hstore key); a distance or similarity ordering or score without its reference is an error — see [Contrib types](contrib.md#references-the-near-argument)

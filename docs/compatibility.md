@@ -108,6 +108,7 @@ Features not on this list are stable.
 | `@anyelement` and `@anycompatible` polymorphic function resolution | [smart-comments.md](smart-comments.md) | Recent. |
 | Watch mode (`watch.enabled`) | [quickstart.md](quickstart.md) | A development convenience, not a production feature. |
 | The Go embedding and plugin API | [plugins.md](plugins.md) | See below. |
+| Loaded plugins (`plugins.load`, `plugins.limits`, `plugins inspect`) | [plugins.md](plugins.md#loading-plugins-at-startup) | New. The contract with plugins has its own version and may still change. |
 
 A feature leaves this list in a minor release once its caveats are resolved.
 

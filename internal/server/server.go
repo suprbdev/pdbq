@@ -401,6 +401,7 @@ func (s *Server) handleGraphQL(w http.ResponseWriter, r *http.Request) {
 		Claims:           id.Claims,
 		Settings:         id.Settings,
 		Role:             id.Role,
+		Headers:          r.Header,
 		PartialMutations: req.partialMutations(),
 	}
 	if s.streamsIncremental(r) {

@@ -93,6 +93,14 @@ is a 504 ([errors.md](errors.md)).
 | `pdbq_schema_rebuilds_total` | counter | `result` (`success`, `failure`) |
 | `pdbq_schema_last_rebuild_timestamp_seconds` | gauge | |
 
+[Loaded plugins](plugins.md#loading-plugins-at-startup) have two series, without a
+`contract` label. The histogram's buckets run from 1 µs to 100 ms.
+
+| Metric | Type | Labels |
+|---|---|---|
+| `pdbq_plugin_calls_total` | counter | `plugin`, `hook` (`names`, `request`), `result` (`ok`, `rejected`, `error`) |
+| `pdbq_plugin_call_duration_seconds` | histogram | `plugin`, `hook` |
+
 These count watch-mode rebuilds after DDL (`watch.enabled`). The boot build
 is not a rebuild, so the timestamp stays 0 until the first one.
 
