@@ -205,7 +205,8 @@ type Built struct {
 	TypeForTable map[string]string
 	// TableForType maps object type name -> catalog table (node() dispatch).
 	TableForType map[string]*introspect.Table
-	// OrderBy maps enum type name -> value name -> (column, desc).
+	// OrderBy maps enum type name -> value name -> (column, desc). NATURAL,
+	// which adds no ordering, has no entry.
 	OrderBy map[string]map[string]OrderSpec
 	// EnumValues maps enum type name -> GraphQL value -> pg value.
 	EnumValues map[string]map[string]string
@@ -253,6 +254,9 @@ type OrderSpec struct {
 	// Relation orders by a related table's column (advanced_filters); Column
 	// stays empty for these.
 	Relation *OrderRelation
+	// PrimaryKey orders by every primary-key column in key order; Column
+	// stays empty for these.
+	PrimaryKey bool
 	// Distance orders by spatial distance of Column from its geometry in
 	// the field's near: argument (postgis plugin).
 	Distance bool
@@ -1460,6 +1464,40 @@ func (b *Builder) addOrderBy(t *introspect.Table) string {
 	return name
 }
 
+// addKeyOrderValues puts PostGraphile's column-independent values at the head
+// of every non-empty <Types>OrderBy enum: NATURAL, the order used without
+// orderBy, and PRIMARY_KEY_ASC/_DESC over the table's primary key. Build
+// calls it after the SchemaHook plugins, so a column or computed column whose
+// own values have one of these names keeps them.
+func (b *Builder) addKeyOrderValues() {
+	for _, t := range b.Catalog.Tables {
+		en := b.Enums[b.Inflect(inflect.KindOrderByTypeName, inflect.Input{Schema: t.Schema, Table: t.Name})]
+		if en == nil || len(en.Values) == 0 {
+			continue
+		}
+		var head []EnumValue
+		if !en.HasValue("NATURAL") {
+			head = append(head, EnumValue{Name: "NATURAL"})
+		}
+		if keyOrderable(t) && !en.HasValue("PRIMARY_KEY_ASC") && !en.HasValue("PRIMARY_KEY_DESC") {
+			head = append(head,
+				EnumValue{Name: "PRIMARY_KEY_ASC", PrimaryKey: true},
+				EnumValue{Name: "PRIMARY_KEY_DESC", PrimaryKey: true, Desc: true},
+			)
+		}
+		en.Values = append(head, en.Values...)
+	}
+}
+
+// keyOrderable reports whether t has a primary key none of whose columns is
+// hidden from ordering ([omit.Order]).
+func keyOrderable(t *introspect.Table) bool {
+	return t.PrimaryKey != nil && !slices.ContainsFunc(t.PrimaryKey.Columns, func(col string) bool {
+		c := t.Column(col)
+		return c == nil || omit.Column(c, omit.Order)
+	})
+}
+
 func (b *Builder) listArgs(t *introspect.Table, filterName, orderName, conditionName string) []Arg {
 	if filterName == "" {
 		filterName = b.Inflect(inflect.KindFilterTypeName, inflect.Input{Schema: t.Schema, Table: t.Name})
@@ -2198,6 +2236,7 @@ func (b *Builder) Build() (*Built, error) {
 	}
 	b.pruneMutations()
 	b.pruneNearInputs()
+	b.addKeyOrderValues()
 	if len(b.Mutation.Fields) == 0 {
 		delete(b.Objects, "Mutation")
 	}
@@ -2265,9 +2304,9 @@ func (b *Builder) Build() (*Built, error) {
 			if v.GroupBy != nil {
 				groups[v.Name] = v.GroupBy
 			}
-			if v.Column != "" || v.Computed != nil || v.Relation != nil {
+			if v.Column != "" || v.Computed != nil || v.Relation != nil || v.PrimaryKey {
 				ordered[v.Name] = OrderSpec{
-					Column: v.Column, Desc: v.Desc, Computed: v.Computed, Relation: v.Relation,
+					Column: v.Column, Desc: v.Desc, Computed: v.Computed, Relation: v.Relation, PrimaryKey: v.PrimaryKey,
 					Distance: v.Distance, Rank: v.Rank, Similarity: v.Similarity, Vector: v.Vector,
 					Contrib: v.Contrib,
 				}

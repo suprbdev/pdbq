@@ -93,10 +93,10 @@ operators (`#<#`, `#>#`).
 ## Filter operators
 
 Each operator input keeps the generic comparisons its type supports, with
-operands of the column's own input type: `equalTo notEqualTo isNull` for
-every type, plus `in notIn` for `ltree` and network types and the ordering
-comparisons for `ltree`, ranges and network types. The `contrib` plugin adds
-the vocabulary:
+operands of the column's own input type: `equalTo notEqualTo distinctFrom
+notDistinctFrom isNull` for every type, plus `in notIn` for `ltree` and
+network types and the ordering comparisons for `ltree`, ranges and network
+types. The `contrib` plugin adds the vocabulary:
 
 | Input | Operators |
 |---|---|
@@ -565,9 +565,9 @@ every input is one text parameter cast to the type
 (`$1::"ext".cube`). Output is built from the value's text form in the same
 statement.
 
-`CubeFilter` holds `equalTo`, `notEqualTo` and `isNull` (cube's own
-equality) plus `contains` (`@>`), `containedBy` (`<@`) and `overlaps` (`&&`),
-each taking a `Cube`. Like vectors, cube columns get no `condition:` field,
+`CubeFilter` holds `equalTo`, `notEqualTo`, `distinctFrom`,
+`notDistinctFrom` and `isNull` (cube's own equality) plus `contains` (`@>`),
+`containedBy` (`<@`) and `overlaps` (`&&`), each taking a `Cube`. Like vectors, cube columns get no `condition:` field,
 `distinctOn:` value or plain `<COLUMN>_ASC` ordering: cube's btree order is a
 storage order with no meaning. What they get is distance ordering against
 the column's `near:` reference, a `Cube`:

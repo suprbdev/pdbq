@@ -1,0 +1,6 @@
+# Extension types compare with their schema-qualified operators.
+{
+  allDocuments(filter: {slug: {distinctFrom: "Hello"}, attrs: {notDistinctFrom: {color: "red"}}, path: {distinctFrom: "top.art"}}) {
+    nodes { id }
+  }
+}

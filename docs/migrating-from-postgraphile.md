@@ -68,8 +68,10 @@ noise.
   through `some`.
 - **Filter types** are `<Type>Filter` with `<Scalar>Filter` operator types
   (`StringFilter`), and order-by enums are `<Types>OrderBy` with
-  `<COLUMN>_ASC|_DESC` values. There is no `PRIMARY_KEY_ASC` and no
-  `NATURAL`: the primary key is appended to every `orderBy` as the tiebreaker.
+  `<COLUMN>_ASC|_DESC` values, `PRIMARY_KEY_ASC|_DESC` and `NATURAL`. The
+  primary key is appended to every `orderBy` as the tiebreaker, so `NATURAL`
+  is the primary-key order, not the table's physical one. `orderBy` arguments
+  declare no default value.
   Related-column ordering uses `USER_BY_AUTHOR_ID__EMAIL_ASC` (forward) and
   `POSTS_BY_AUTHOR_ID__TITLE_DESC` (backward); aggregate ordering
   `POSTS_BY_AUTHOR_ID__COUNT_DESC` (pg-aggregates uses a single underscore).
@@ -117,8 +119,8 @@ Differences:
   behavior. See [filtering.md](filtering.md).
 - **The filter surface is built in.** It stands in for
   `postgraphile-plugin-connection-filter` (operator names such as `equalTo`,
-  `in`, `likeInsensitive`, `startsWith`, plus `and` / `or` / `not`) and
-  `postgraphile-plugin-connection-filter-postgis`; the `advanced_filters` plugin,
+  `distinctFrom`, `in`, `likeInsensitive`, `startsWith`, plus `and` / `or` /
+  `not`) and `postgraphile-plugin-connection-filter-postgis`; the `advanced_filters` plugin,
   on by default, adds relation and computed-column filters. Check the operator
   names your clients use against the generated `*Filter` types.
 - Depth and cost are limited per operation (`limits.max_depth`,

@@ -11,10 +11,10 @@ inputs (a table `strings`, say) fails the schema build; rename it with
 
 | Postgres type | Operators |
 |---|---|
-| all scalars | `equalTo notEqualTo in notIn isNull lessThan lessThanOrEqualTo greaterThan greaterThanOrEqualTo` |
+| all scalars | `equalTo notEqualTo distinctFrom notDistinctFrom in notIn isNull lessThan lessThanOrEqualTo greaterThan greaterThanOrEqualTo` |
 | text/citext | + `like likeInsensitive includes includesInsensitive startsWith startsWithInsensitive endsWith endsWithInsensitive equalToInsensitive` |
-| arrays | `equalTo notEqualTo contains containedBy overlaps isNull` |
-| json/jsonb | `equalTo contains containedBy containsKey pathExists pathMatch isNull` |
+| arrays | `equalTo notEqualTo distinctFrom notDistinctFrom contains containedBy overlaps isNull` |
+| json/jsonb | `equalTo distinctFrom notDistinctFrom contains containedBy containsKey pathExists pathMatch isNull` |
 | enums | scalar set, with GraphQL enum values |
 | PostGIS geometry/geography | spatial set only (`bboxIntersects intersects within dwithin` …) — see [PostGIS](postgis.md) |
 | `tsvector`, `hstore`, `ltree`, ranges/multiranges, `inet`/`cidr`; text with `pg_trgm`, `unaccent` or `fuzzystrmatch`; `int4[]` with `intarray` | type-specific sets (`matches`, `containsKey`, `descendantOf`, `overlaps`, `containedBy`, `similarTo`, `unaccentIncludes`, `soundexEqualTo`, `matchesQueryInt` …) plus `_RANK_`/`_SIMILARITY_`/`_LEVENSHTEIN_DISTANCE_` ordering and `<field>Nlevel`/`<field>Value`/`<field>Icount` filters — see [Contrib types](contrib.md) |
@@ -22,6 +22,24 @@ inputs (a table `strings`, say) fails the schema build; rename it with
 
 Every operand is a bind parameter — the SQL text never varies with input
 values (fuzz-tested invariant).
+
+### Comparing with NULL
+
+`notEqualTo` follows SQL: a row whose column is `NULL` matches neither
+`equalTo` nor `notEqualTo`, nor the `not` of either. `distinctFrom` and
+`notDistinctFrom` treat `NULL` as an ordinary value, as `IS DISTINCT FROM`
+does, on every type that has `equalTo`:
+
+| Filter | Rows with `NULL` |
+|---|---|
+| `{mood: {notEqualTo: HAPPY}}` | left out |
+| `{mood: {distinctFrom: HAPPY}}` | match |
+| `{not: {mood: {equalTo: HAPPY}}}` | left out |
+| `{not: {mood: {notDistinctFrom: HAPPY}}}` | match |
+
+An index on the column serves `notDistinctFrom` as it serves `equalTo`. A
+`null` operand is ignored, as for every operator: use `isNull` to find
+`NULL`s.
 
 ### Text operators
 
@@ -49,8 +67,12 @@ match the same rows as the plain ones.
 
 `pathExists` (`@?`) and `pathMatch` (`@@`) take a
 [SQL/JSON path](https://www.postgresql.org/docs/current/functions-json.html#FUNCTIONS-SQLJSON-PATH)
-string, e.g. `{settings: {pathMatch: "$.theme == \"dark\""}}`; `json` columns
-are cast to `jsonb` since the jsonpath operators exist only for `jsonb`.
+string, e.g. `{settings: {pathMatch: "$.theme == \"dark\""}}`.
+
+`json` columns are cast to `jsonb` in filters, `condition`, `orderBy` and
+`distinctOn`, since `json` has no comparison operators. An index serves such a
+filter only when it is on the cast expression, e.g.
+`USING gin ((settings::jsonb))`.
 
 Note that these two operators execute a **caller-supplied jsonpath
 expression** against the column's data. The value is a bind parameter (no SQL
@@ -172,6 +194,15 @@ or `filters.indexed_only: false` to expose everything.
 `orderBy` takes a list of `<COLUMN>_ASC|_DESC` enum values; the primary key
 is always appended as a tiebreaker so pagination is stable.
 
+Two more kinds of value name no column, as in PostGraphile:
+
+- `PRIMARY_KEY_ASC` and `PRIMARY_KEY_DESC` sort by every column of the primary
+  key. They replace the tiebreaker, so `[TITLE_DESC, PRIMARY_KEY_DESC]` breaks
+  ties by descending key. A table without a primary key, or with
+  `@omit order` on one of its columns, does not have them.
+- `NATURAL` adds no ordering: `[NATURAL]` is the order without `orderBy`, which
+  is the primary key ascending.
+
 Every collection is a Relay connection (`nodes`, `edges { cursor node }`,
 `totalCount`, `pageInfo`) paginated with `first`/`last`/`offset`/`before`/
 `after`. Cursors are keyset-backed: a cursor is the row's `nodeId`
@@ -258,7 +289,8 @@ from the column, as it does in every relational value (the
   row's column, compiled as a correlated scalar subquery.
 - **Reverse** (FK pointing back at the ordered table): rows sort by an
   aggregate over the referencing rows — `MIN(column)` for `_ASC` values,
-  `MAX(column)` for `_DESC`. Rows with no related row yield `NULL`
+  `MAX(column)` for `_DESC` (the lowest or highest value for types that have
+  neither, such as `boolean`, `uuid` and `jsonb`). Rows with no related row yield `NULL`
   (PostgreSQL default: last under `ASC`, first under `DESC`). A forward
   temporal (`PERIOD`) foreign key aggregates the same way, since a child can
   reference several parent rows (see [Temporal keys](temporal.md)).

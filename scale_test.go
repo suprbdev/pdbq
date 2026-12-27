@@ -120,11 +120,11 @@ func TestScaleSDLStable(t *testing.T) {
 		hub, indexedOnly, aggregates, simple bool
 		want                                 string
 	}{
-		{"random-indexed", false, true, false, false, "f6e923050c89b63bafacc16177bbd443b96751ad94db107c0e6282b5ad880d93"},
-		{"random-all", false, false, false, false, "dc8bc686fd6827adfc5dd8d61577173bca356783358e94341e054bdcee435a08"},
-		{"hub-all", true, false, false, false, "90389a6b2c4600f8a2afb0432f1677a2b59a97801239a4c5328ddffb90ee94f0"},
-		{"hub-aggregates", true, true, true, false, "3198a7b8cb7647e832fa95ded135393605f01572b269c675d90c185bfea857c3"},
-		{"hub-simple-names", true, false, false, true, "25fcc8151e89e118dcc9cb6abcc258db61ccb8400c331e6e8c1f37e34fd0d16e"},
+		{"random-indexed", false, true, false, false, "91e94c8b95eafdacff57ada5de7eb3dc128bb163f1a9da6107b51e0484c7c51a"},
+		{"random-all", false, false, false, false, "81e2d0f04f87d5bc18f49dad3766c8ce6901866eebeb75d7e9d717487635f48a"},
+		{"hub-all", true, false, false, false, "db139524158f143161986f1893e74ee50132e6a69b915e41987320e3b1fe6c70"},
+		{"hub-aggregates", true, true, true, false, "e00a1ed11940108eea3d2d099a9b2644c4ad64ab0fbf56c68d719d2969996bd5"},
+		{"hub-simple-names", true, false, false, true, "911df9da948155eed5c71cd11814fc90e45654296d31afcbdf46e8c7626622b1"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

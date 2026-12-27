@@ -48,8 +48,10 @@ func (p *ParamSet) SpatialValue(col *introspect.Column, v any) (string, error) {
 // Value renders an input value for col as a parameterized SQL expression,
 // appending its parameters to the set: PostGIS constructors for spatial
 // columns, codec expressions for contrib types (hstore($1::text[]),
-// int4range($1::int4, $2::int4, $3::text), $1::"ext".citext, ...), and a
-// coerced bare placeholder (see CoerceInput) for everything else.
+// int4range($1::int4, $2::int4, $3::text), $1::"ext".citext, ...), a coerced
+// placeholder with a cast for arrays the driver cannot encode (of enum, domain
+// and contrib types, ...), and a coerced bare one (see CoerceInput) for
+// everything else. A bytea value that is neither base64 nor hex is a UserError.
 //
 // CompileHook plugins writing column values should use this rather than
 // Add: those types need their constructor or cast to be typed correctly.
@@ -57,15 +59,17 @@ func (p *ParamSet) Value(built *schema.Built, col *introspect.Column, v any) (st
 	if col != nil && v != nil && postgis.IsSpatial(col.PGType) {
 		return p.SpatialValue(col, v)
 	}
+	s := &stmt{c: &Compiler{Built: built}, args: p.args}
 	if col != nil && v != nil {
-		s := &stmt{c: &Compiler{Built: built}, args: p.args}
 		if ci := s.contrib(col); ci.Owned() {
 			sql, err := s.contribValue(ci, v)
 			p.args = s.args
 			return sql, err
 		}
 	}
-	return p.Add(coerceInput(built, col, v)), nil
+	sql := s.columnParam(col, v)
+	p.args = s.args
+	return sql, s.err()
 }
 
 // KeyValue renders a decoded nodeId key value (see DecodeNodeID) for col as
@@ -215,7 +219,8 @@ func (c *Compiler) FieldMeta(typeName, fieldName string) *schema.FieldMeta {
 
 // CoerceInput converts a GraphQL input value into a driver-friendly parameter
 // for the given column — enum value names map to their PostgreSQL labels,
-// json/jsonb values are re-encoded as text, array elements coerce recursively.
+// json/jsonb values are re-encoded as text, base64 becomes bytea's hex form,
+// array elements coerce recursively.
 // CompileHook plugins building their own DML must route column values through
 // this before ParamSet.Add, or enum/jsonb params reach the driver raw.
 func CoerceInput(built *schema.Built, col *introspect.Column, v any) any {

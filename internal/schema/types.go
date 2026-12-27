@@ -537,6 +537,9 @@ type EnumValue struct {
 	// Relation backs orderBy enum values sorting by a related table's column
 	// (advanced_filters); Column stays empty for these.
 	Relation *OrderRelation
+	// PrimaryKey backs PRIMARY_KEY_ASC and PRIMARY_KEY_DESC, sorting by
+	// every primary-key column in key order; Column stays empty for these.
+	PrimaryKey bool
 	// Distance marks orderBy enum values sorting by spatial distance of
 	// Column from its reference geometry in the field's near: argument
 	// (postgis plugin).

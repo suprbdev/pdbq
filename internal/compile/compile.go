@@ -583,6 +583,13 @@ func (s *stmt) orderTermsOf(t *introspect.Table, f *ast.Field, enumName string, 
 		for _, v := range vals {
 			name, _ := v.(string)
 			if spec, ok := specs[name]; ok {
+				if spec.PrimaryKey {
+					for _, col := range t.PrimaryKey.Columns {
+						terms = append(terms, orderTerm{col: col, desc: spec.Desc})
+					}
+					usedPK = true
+					continue
+				}
 				if spec.Rank {
 					terms = append(terms, orderTerm{
 						col: spec.Column, rank: true, rankKey: alias + "." + quoteIdent(spec.Column),
@@ -697,9 +704,9 @@ func (s *stmt) orderExprSQL(t *introspect.Table, term orderTerm, alias string) s
 		return s.relationOrderSQL(term, alias)
 	}
 	if term.fn != nil {
-		return computedCallSQL(term.fn, t, alias)
+		return s.comparable(s.fnReturnColumn(term.fn), computedCallSQL(term.fn, t, alias))
 	}
-	return alias + "." + quoteIdent(term.col)
+	return s.comparableColumn(t, term.col, alias)
 }
 
 // relationOrderSQL renders the correlated scalar subquery for a relational
@@ -708,8 +715,10 @@ func (s *stmt) orderExprSQL(t *introspect.Table, term orderTerm, alias string) s
 // key, aggregate it over the related rows (MIN for ASC terms, MAX for DESC),
 // yielding NULL when no related row exists so those rows sort last
 // (renderOrder emits NULLS LAST for descending terms); an aggregate binding
-// (aggregates plugin) replaces MIN/MAX with its own expression. The inner
-// alias is fixed: relational subqueries never nest, so it cannot collide.
+// (aggregates plugin) replaces MIN/MAX with its own expression. A column whose
+// type has an ordering but no MIN or MAX (see hasMinMax) takes the first
+// non-NULL value in the term's direction instead. The inner alias is fixed:
+// relational subqueries never nest, so it cannot collide.
 func (s *stmt) relationOrderSQL(term orderTerm, alias string) string {
 	rel := term.rel
 	const sub = "__ro"
@@ -719,11 +728,17 @@ func (s *stmt) relationOrderSQL(term orderTerm, alias string) string {
 	} else {
 		join = s.fkJoinSQL(rel.FK, sub, alias, false)
 	}
-	expr, limit := sub+"."+quoteIdent(rel.Column), ""
+	expr, limit := s.comparableColumn(rel.Table, rel.Column, sub), ""
 	if rel.Aggregate != nil {
 		expr = s.aggregateExpr(rel.Aggregate, sub)
 	} else if rel.Single {
 		limit = " LIMIT 1"
+	} else if !rel.ToOne() && !s.hasMinMax(rel.Table.Column(rel.Column)) {
+		dir := "ASC"
+		if term.desc {
+			dir = "DESC"
+		}
+		limit = fmt.Sprintf(" AND %s IS NOT NULL ORDER BY %s %s LIMIT 1", expr, expr, dir)
 	} else if !rel.ToOne() {
 		agg := "MIN"
 		if term.desc {
@@ -733,6 +748,21 @@ func (s *stmt) relationOrderSQL(term orderTerm, alias string) string {
 	}
 	return fmt.Sprintf("(SELECT %s FROM %s AS %s WHERE %s%s)",
 		expr, s.sourceRef(rel.Table, sub), sub, join, limit)
+}
+
+// minMaxTypes are the ordered base types with core MIN and MAX aggregates in
+// every supported PostgreSQL version.
+var minMaxTypes = map[string]bool{
+	"int2": true, "int4": true, "int8": true, "float4": true, "float8": true, "numeric": true, "money": true, "oid": true,
+	"text": true, "varchar": true, "bpchar": true, "name": true,
+	"date": true, "time": true, "timetz": true, "timestamp": true, "timestamptz": true, "interval": true,
+	"inet": true, "cidr": true,
+}
+
+// hasMinMax reports whether MIN and MAX accept values of c's type: one of
+// minMaxTypes, an enum or an array.
+func (s *stmt) hasMinMax(c *introspect.Column) bool {
+	return c != nil && (c.IsArray || minMaxTypes[c.PGType] || s.c.Built.Catalog.Enum(baseSchema(c), c.PGType) != nil)
 }
 
 // distinctCols resolves the distinctOn argument to column names via the

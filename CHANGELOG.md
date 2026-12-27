@@ -12,6 +12,45 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `NATURAL` in every `<Types>OrderBy` enum, and `PRIMARY_KEY_ASC` and
+  `PRIMARY_KEY_DESC` in those of tables with a primary key, as in PostGraphile.
+  The last two sort by every primary-key column; `NATURAL` is the order without
+  `orderBy`. A column whose own values already have one of these names keeps
+  them. See [Ordering & pagination](docs/filtering.md#ordering--pagination).
+- `distinctFrom` and `notDistinctFrom` filter operators on every type that has
+  `equalTo`: they treat `NULL` as an ordinary value. See
+  [Comparing with NULL](docs/filtering.md#comparing-with-null).
+- Go API (experimental): `pdbq.EnumValue.PrimaryKey`.
+
+### Changed
+
+- **`bytea` input is base64**, as its output always was, or hex starting with
+  `\x`. Any other text is an `invalid_argument` error. Before, the text itself was
+  stored, so writing back a value that had been read changed it. Clients that
+  sent hex are not affected; a client that sent raw text must encode it.
+
+### Fixed
+
+- Lists of enum values failed with a database error in create, update, upsert,
+  bulk and nested mutations, function arguments, composite attributes and
+  `condition`, as did `json[]` and `jsonb[]` lists. In filters, `equalTo` and
+  `notEqualTo` failed on arrays of an enum or domain type.
+- `json` and `json[]` columns failed in every filter operator but `isNull`,
+  `pathExists` and `pathMatch`, and in `condition`, `orderBy` and `distinctOn`.
+  They now compare and sort as `jsonb`.
+- Columns of a domain over an enum failed in filters, `condition` and keyset
+  cursors.
+- `orderBy` values over a to-many relation's column (`POSTS_BY_AUTHOR_ID__ID_ASC`)
+  failed for types PostgreSQL has no `min` for: `boolean`, `uuid`, `json`,
+  `jsonb`, ranges, `bit`, `macaddr`, `hstore` and `ltree`.
+- Lists of `money`, `timetz` and types of extensions pdbq has no mapping for
+  failed, in array columns and in `in` / `notIn`.
+- Cursors under an `orderBy` over a related or computed `citext`, `ltree` or
+  `hstore` value, with the extension's schema off the `search_path`: `ltree` and
+  `hstore` failed, and `citext` compared case-sensitively and could skip rows.
+
 ## [1.10.0] - 2026-12-26
 
 ### Added

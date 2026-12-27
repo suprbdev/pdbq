@@ -56,7 +56,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] `json`/`jsonb` → `JSON`
 - [x] `timestamp`/`timestamptz` → `Datetime`
 - [x] `date` → `Date`, `time`/`timetz` → `Time`
-- [x] `bytea` → `String` (base64 output)
+- [x] `bytea` → `String` (base64 output; input is base64, or hex starting with `\x`)
 - [x] Arrays of any mapped type → GraphQL lists
 - [x] Enums → GraphQL enum types (labels mapped to spec-valid names, round-tripped on input and output)
 - [x] `macaddr`, custom range types → `String` fallback
@@ -106,7 +106,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 ## Filtering & ordering
 
 - [x] `<Type>Filter` input per table with `and` / `or` / `not` combinators, arbitrarily nested
-- [x] Scalar operators: `equalTo notEqualTo in notIn isNull lessThan lessThanOrEqualTo greaterThan greaterThanOrEqualTo`
+- [x] Scalar operators: `equalTo notEqualTo distinctFrom notDistinctFrom in notIn isNull lessThan lessThanOrEqualTo greaterThan greaterThanOrEqualTo`
 - [x] Text operators: `like likeInsensitive`, and `includes startsWith endsWith` with their `Insensitive` forms and `equalToInsensitive` (operands escaped)
 - [x] Array operators: `contains containedBy overlaps`
 - [x] `jsonb` operators: `contains containedBy containsKey pathExists pathMatch`
@@ -114,7 +114,7 @@ These shipped features are outside the 1.0 compatibility promise: they may chang
 - [x] Indexed-only policy (default): only indexed/PK/unique columns filterable and orderable
 - [x] Per-table column allowlist override (`filters.allow_columns`)
 - [x] Global policy switch (`filters.indexed_only: false`)
-- [x] `orderBy` enums (`EMAIL_ASC`/`EMAIL_DESC`), multi-column, PK tiebreaker always appended
+- [x] `orderBy` enums (`EMAIL_ASC`/`EMAIL_DESC`), multi-column, PK tiebreaker always appended; `PRIMARY_KEY_ASC`/`PRIMARY_KEY_DESC` and `NATURAL`
 - [x] Filters/ordering on backward relation fields, not just root lists
 - [x] `jsonb` path operators (`@?`/`@@` via `pathExists`/`pathMatch`)
 - [x] Range operators (`overlaps contains containsElement containedBy strictlyLeftOf strictlyRightOf notExtendsRightOf notExtendsLeftOf adjacentTo`), on multiranges too
