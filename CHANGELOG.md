@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-27
+
 ### Added
 
 - `NATURAL` in every `<Types>OrderBy` enum, and `PRIMARY_KEY_ASC` and
