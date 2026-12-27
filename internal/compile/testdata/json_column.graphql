@@ -1,0 +1,8 @@
+# json has no comparison operators, so filters, condition, orderBy, keyset
+# cursors and distinctOn read the column as jsonb.
+{
+  filter: allUsers(filter: {settings: {contains: {a: 1}, containsKey: "a", isNull: false}}) { nodes { id } }
+  condition: allUsers(condition: {settings: {a: 1}}) { nodes { id } }
+  keyset: allUsers(first: 2, after: "WyJVc2VyIiwgMV0=", orderBy: [SETTINGS_DESC]) { nodes { id } }
+  distinct: allUsers(distinctOn: [SETTINGS]) { totalCount nodes { id } }
+}

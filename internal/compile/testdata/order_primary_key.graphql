@@ -1,0 +1,8 @@
+# NATURAL adds no term; PRIMARY_KEY_ASC/_DESC sort by the key and replace the
+# tiebreaker.
+{
+  natural: allPosts(first: 2, orderBy: [NATURAL]) { nodes { id } }
+  asc: allPosts(first: 2, orderBy: [PRIMARY_KEY_ASC]) { nodes { id } }
+  desc: allPosts(first: 2, after: "WyJQb3N0IiwzXQ==", orderBy: [PRIMARY_KEY_DESC]) { nodes { id } }
+  tiebreaker: allPosts(first: 2, orderBy: [TITLE_DESC, PRIMARY_KEY_DESC]) { nodes { id } }
+}

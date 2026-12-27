@@ -131,6 +131,35 @@ func TestOmitColumn(t *testing.T) {
 	}
 }
 
+// TestKeyOrderValues checks that the PRIMARY_KEY orderBy values follow
+// @omit order on a key column, that a column renamed to primary_key keeps its
+// own values, and that NATURAL does not keep an emptied enum alive.
+func TestKeyOrderValues(t *testing.T) {
+	built := build(t, nil)
+	wantSDL(t, sdlBlock(t, built.SDL, "enum PostsOrderBy "), "NATURAL\n", "PRIMARY_KEY_ASC\n", "PRIMARY_KEY_DESC\n")
+
+	built = build(t, func(c *introspect.Catalog) {
+		c.Table("public", "posts").Column("id").Comment = "@omit order"
+	})
+	block := sdlBlock(t, built.SDL, "enum PostsOrderBy ")
+	wantSDL(t, block, "NATURAL\n", "TITLE_ASC\n")
+	rejectSDL(t, block, "PRIMARY_KEY")
+
+	built = build(t, func(c *introspect.Catalog) {
+		c.Table("public", "posts").Column("title").Comment = "@name primary_key"
+	})
+	if spec := built.OrderBy["PostsOrderBy"]["PRIMARY_KEY_DESC"]; spec.Column != "title" || spec.PrimaryKey {
+		t.Errorf("PRIMARY_KEY_DESC of a renamed column: %+v", spec)
+	}
+
+	built = build(t, func(c *introspect.Catalog) {
+		for _, col := range c.Table("public", "posts").Columns {
+			col.Comment = "@omit order"
+		}
+	})
+	rejectSDL(t, built.SDL, "enum PostsOrderBy ")
+}
+
 func TestNameTable(t *testing.T) {
 	built := build(t, func(c *introspect.Catalog) {
 		c.Table("public", "users").Comment = "@name customers\nA customer."

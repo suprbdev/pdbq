@@ -41,12 +41,13 @@ sub-microsecond digits are rounded by PostgreSQL.
 - Columns, `interval[]` columns (`[Interval!]` / `[IntervalInput!]`),
   composite attributes, create and patch inputs, `condition:`.
 - Function arguments, results and computed columns.
-- Filters: `IntervalFilter` has `equalTo`, `notEqualTo`, `in`, `notIn`,
-  `isNull`, `lessThan`, `lessThanOrEqualTo`, `greaterThan` and
-  `greaterThanOrEqualTo` with `IntervalInput` operands, compared by
+- Filters: `IntervalFilter` has `equalTo`, `notEqualTo`, `distinctFrom`,
+  `notDistinctFrom`, `in`, `notIn`, `isNull`, `lessThan`,
+  `lessThanOrEqualTo`, `greaterThan` and `greaterThanOrEqualTo` with `IntervalInput` operands, compared by
   PostgreSQL's interval ordering (`'1 month'` equals `'30 days'`).
   `interval[]` columns use `IntervalListFilter`
-  (`equalTo`, `notEqualTo`, `contains`, `containedBy`, `overlaps`, `isNull`).
+  (`equalTo`, `notEqualTo`, `distinctFrom`, `notDistinctFrom`, `contains`,
+  `containedBy`, `overlaps`, `isNull`).
 - orderBy on the column.
 - Aggregates: `sum`, `min` and `max` return `Interval`; aggregate filters
   take `IntervalFilter`.

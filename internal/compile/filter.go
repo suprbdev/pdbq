@@ -1,9 +1,14 @@
 package compile
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
+
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/suprbdev/pdbcore/introspect"
 	"github.com/suprbdev/pdbcore/postgis"
@@ -184,7 +189,11 @@ func (s *stmt) conditionCond(t *introspect.Table, condType string, v any, alias 
 			conds = append(conds, ref+" IS NULL")
 			continue
 		}
-		conds = append(conds, ref+" "+s.contrib(col).Operator("=")+" "+s.valueExpr(col, m[key]))
+		operand := s.valueExpr
+		if col.PGType == "_json" {
+			operand = s.listParam
+		}
+		conds = append(conds, s.comparable(col, ref)+" "+s.contrib(col).Operator("=")+" "+operand(col, m[key]))
 	}
 	return strings.Join(conds, " AND "), nil
 }
@@ -341,7 +350,30 @@ func (s *stmt) refOps(col *introspect.Column, ref string, v any) (string, error)
 	return strings.Join(conds, " AND "), nil
 }
 
+// distinctOp compiles distinctFrom and notDistinctFrom: notEqualTo and
+// equalTo that treat a NULL ref as an ordinary value, so neither yields NULL
+// and not: {...} is an exact complement. The operand is never NULL. The SQL is
+// built on the type's own <> and = instead of IS [NOT] DISTINCT FROM, which
+// resolves = through the search_path and cannot use an index.
+func (s *stmt) distinctOp(col *introspect.Column, ref, op string, val any) (string, error) {
+	if op == "distinctFrom" {
+		cond, err := s.oneOp(col, ref, "notEqualTo", val)
+		if err != nil {
+			return "", err
+		}
+		return "(" + cond + ") IS NOT FALSE", nil
+	}
+	cond, err := s.oneOp(col, ref, "equalTo", val)
+	if err != nil {
+		return "", err
+	}
+	return "(" + cond + " AND " + ref + " IS NOT NULL)", nil
+}
+
 func (s *stmt) oneOp(col *introspect.Column, ref, op string, val any) (string, error) {
+	if op == "distinctFrom" || op == "notDistinctFrom" {
+		return s.distinctOp(col, ref, op, val)
+	}
 	// Spatial columns have their own operator vocabulary; the scalar
 	// comparisons below are meaningless (and mostly rejected) for PostGIS
 	// types, so they never reach a geometry column.
@@ -360,11 +392,14 @@ func (s *stmt) oneOp(col *introspect.Column, ref, op string, val any) (string, e
 			return sql, err
 		}
 	}
+	if op != "isNull" {
+		ref = s.comparable(col, ref)
+	}
 	switch op {
 	case "equalTo":
-		return ref + " = " + s.param(s.coerce(col, val)), nil
+		return ref + " = " + s.equalityOperand(col, val), nil
 	case "notEqualTo":
-		return ref + " <> " + s.param(s.coerce(col, val)), nil
+		return ref + " <> " + s.equalityOperand(col, val), nil
 	case "in":
 		return ref + " = ANY(" + s.listParam(col, val) + ")", nil
 	case "notIn":
@@ -421,9 +456,9 @@ func (s *stmt) oneOp(col *introspect.Column, ref, op string, val any) (string, e
 	case "containsKey":
 		return ref + " ? " + s.param(val), nil
 	case "pathExists":
-		return jsonbExpr(col, ref) + " @? " + s.param(val) + "::jsonpath", nil
+		return ref + " @? " + s.param(val) + "::jsonpath", nil
 	case "pathMatch":
-		return jsonbExpr(col, ref) + " @@ " + s.param(val) + "::jsonpath", nil
+		return ref + " @@ " + s.param(val) + "::jsonpath", nil
 	}
 	if _, ok := ci.Op(op); ok {
 		return s.vocabOp(ci, ref, op, val)
@@ -431,11 +466,43 @@ func (s *stmt) oneOp(col *introspect.Column, ref, op string, val any) (string, e
 	return "", errUser("unknown filter operator %q", op)
 }
 
-// jsonbExpr renders a column reference as jsonb; json columns are cast because
-// the jsonpath operators are defined only for jsonb.
-func jsonbExpr(col *introspect.Column, ref string) string {
-	if col.PGType == "json" {
-		return ref + "::jsonb"
+// equalityOperand renders the operand of equalTo and notEqualTo as a
+// parameter expression: a list with the casts of listParam for an array
+// column, a single value otherwise.
+func (s *stmt) equalityOperand(col *introspect.Column, val any) string {
+	if col.IsArray {
+		return s.listParam(col, val)
+	}
+	return s.param(s.coerce(col, val))
+}
+
+// comparable renders ref, a value of col's type, for comparing and sorting.
+// json is cast to jsonb because it has no equality, ordering, containment or
+// jsonpath operators, and a domain over an enum to the enum because enum
+// operators do not accept the domain. Arrays are cast alike.
+func (s *stmt) comparable(col *introspect.Column, ref string) string {
+	base := strings.TrimPrefix(col.PGType, "_")
+	typ := ""
+	switch {
+	case base == "json":
+		typ = "jsonb"
+	case col.Domain != "" && s.c.Built.Catalog.Enum(baseSchema(col), base) != nil:
+		typ = quoteIdent(baseSchema(col)) + "." + quoteIdent(base)
+	default:
+		return ref
+	}
+	if col.PGType != base {
+		typ += "[]"
+	}
+	return ref + "::" + typ
+}
+
+// comparableColumn renders the named column of the row of t at alias for
+// comparing and sorting; see comparable.
+func (s *stmt) comparableColumn(t *introspect.Table, name, alias string) string {
+	ref := alias + "." + quoteIdent(name)
+	if c := t.Column(name); c != nil {
+		return s.comparable(c, ref)
 	}
 	return ref
 }
@@ -448,9 +515,44 @@ func escapeLike(v string) string {
 
 // coerce converts a GraphQL input value into a driver-friendly parameter for
 // the given column: enum names map to their PostgreSQL labels, JSON values
-// are re-encoded as text for jsonb params.
+// are re-encoded as text for jsonb params, base64 becomes bytea's hex form.
 func (s *stmt) coerce(col *introspect.Column, v any) any {
+	s.checkBytea(col, v)
 	return coerceInput(s.c.Built, col, v)
+}
+
+// checkBytea records an error for a bytea value, or an element of a bytea
+// list, that byteaText cannot read.
+func (s *stmt) checkBytea(col *introspect.Column, v any) {
+	if col == nil || strings.TrimPrefix(col.PGType, "_") != "bytea" {
+		return
+	}
+	list, ok := v.([]any)
+	if !ok {
+		list = []any{v}
+	}
+	for _, item := range list {
+		if str, ok := item.(string); ok {
+			if _, ok := byteaText(str); !ok {
+				s.fail(errUser(`binary value must be base64, or hex starting with \x`))
+			}
+		}
+	}
+}
+
+// byteaText converts a binary input value, base64 or hex starting with \x, to
+// bytea's hex text form. ok is false, and v returned as it is, for any other
+// text.
+func byteaText(v string) (text string, ok bool) {
+	if digits, isHex := strings.CutPrefix(v, `\x`); isHex {
+		_, err := hex.DecodeString(digits)
+		return v, err == nil
+	}
+	raw, err := base64.StdEncoding.DecodeString(v)
+	if err != nil {
+		return v, false
+	}
+	return `\x` + hex.EncodeToString(raw), true
 }
 
 // enumTypeFor returns the GraphQL enum type name for a column whose (element)
@@ -477,6 +579,11 @@ func coerceInput(built *schema.Built, col *introspect.Column, v any) any {
 	if col == nil || v == nil {
 		return v
 	}
+	if col.IsArray {
+		if list, ok := v.([]any); ok {
+			return coerceInputSlice(built, col, list)
+		}
+	}
 	base := strings.TrimPrefix(col.PGType, "_")
 	if enumType, ok := enumTypeFor(built, col); ok {
 		if name, ok := v.(string); ok {
@@ -491,10 +598,10 @@ func coerceInput(built *schema.Built, col *introspect.Column, v any) any {
 	switch base {
 	case "json", "jsonb":
 		return toJSONParam(v)
-	}
-	if col.IsArray {
-		if list, ok := v.([]any); ok {
-			return coerceInputSlice(built, col, list)
+	case "bytea":
+		if str, ok := v.(string); ok {
+			text, _ := byteaText(str)
+			return text
 		}
 	}
 	return v
@@ -505,19 +612,72 @@ func coerceInput(built *schema.Built, col *introspect.Column, v any) any {
 // text[] and cast to the enum array type in SQL: PostgreSQL would otherwise
 // describe the parameter with the enum-array OID, for which pgx has no encode
 // plan for a Go slice (scalar enum params work because strings fall back to
-// the text format).
+// the text format). json[] operands are jsonb[], which comparable casts the
+// column to.
 func (s *stmt) listParam(col *introspect.Column, val any) string {
-	p := s.param(s.coerceList(col, val))
+	cast := "::jsonb[]"
+	if col.PGType != "_json" {
+		cast = s.arrayCast(col)
+	}
+	return s.castList(s.coerceList(col, val), cast)
+}
+
+// arrayCast returns the cast suffix that a list parameter for an array of
+// col's (element) type needs because the driver cannot encode it for the array
+// type itself, or "".
+func (s *stmt) arrayCast(col *introspect.Column) string {
 	if cast, ok := domainArrayCast(s.c.Built, col); ok {
-		return p + cast
+		return cast
 	}
 	if cast, ok := enumArrayCast(s.c.Built, col); ok {
-		return p + cast
+		return cast
 	}
 	if cast, ok := s.contribArrayCast(col); ok {
-		return p + cast
+		return cast
 	}
-	return p
+	return driverArrayCast(col)
+}
+
+// castList binds the list v as one parameter followed by cast. The numbers of
+// a list that travels as text[] are written out, which the driver does not do.
+func (s *stmt) castList(v any, cast string) string {
+	list, ok := v.([]any)
+	if !ok || !strings.HasPrefix(cast, "::text[]") {
+		return s.param(v) + cast
+	}
+	texts := make([]any, len(list))
+	for i, item := range list {
+		switch n := item.(type) {
+		case int64:
+			texts[i] = strconv.FormatInt(n, 10)
+		case float64:
+			texts[i] = strconv.FormatFloat(n, 'f', -1, 64)
+		default:
+			texts[i] = item
+		}
+	}
+	return s.param(texts) + cast
+}
+
+// driverTypes are the types the driver encodes lists for.
+var driverTypes = pgtype.NewMap()
+
+// driverKnows reports whether the driver can encode a list for the array type
+// of the type elem in schema.
+func driverKnows(schema, elem string) bool {
+	_, ok := driverTypes.TypeForName("_" + elem)
+	return ok && schema == "pg_catalog"
+}
+
+// driverArrayCast returns the "::text[]::<schema>.<type>[]" cast suffix for a
+// list of col's (element) type when the driver cannot encode one (money,
+// timetz, types of unknown extensions), and "" otherwise.
+func driverArrayCast(col *introspect.Column) string {
+	schema, elem := baseSchema(col), strings.TrimPrefix(col.PGType, "_")
+	if schema == "" || driverKnows(schema, elem) {
+		return ""
+	}
+	return "::text[]::" + quoteIdent(schema) + "." + quoteIdent(elem) + "[]"
 }
 
 // contribArrayCast returns the "::text[]::<array type>" cast suffix for an
@@ -555,17 +715,22 @@ func enumArrayCast(built *schema.Built, col *introspect.Column) (string, bool) {
 // type, or "::<base array>::<domain>" for a domain over a built-in array
 // type, and ok=false otherwise. The driver cannot encode a list for a
 // domain's type, whose OID it does not know, so the value travels as the
-// built-in array type, which it can.
+// built-in array type, which it can, or as text[] when it cannot (see
+// driverArrayCast).
 func domainArrayCast(built *schema.Built, col *introspect.Column) (string, bool) {
 	d := built.Catalog.DomainByRef(col.Domain)
 	if d == nil || d.BaseTypeSchema != "pg_catalog" {
 		return "", false
 	}
 	domain := quoteIdent(d.Schema) + "." + quoteIdent(d.Name)
-	if d.IsArrayBase {
-		return "::" + quoteIdent(d.BaseTypeSchema) + "." + quoteIdent(d.BaseType) + "::" + domain, true
+	via := ""
+	if !driverKnows(d.BaseTypeSchema, strings.TrimPrefix(d.BaseType, "_")) {
+		via = "::text[]"
 	}
-	return "::" + quoteIdent(d.BaseTypeSchema) + "." + quoteIdent("_"+d.BaseType) + "::" + domain + "[]", true
+	if d.IsArrayBase {
+		return via + "::" + quoteIdent(d.BaseTypeSchema) + "." + quoteIdent(d.BaseType) + "::" + domain, true
+	}
+	return via + "::" + quoteIdent(d.BaseTypeSchema) + "." + quoteIdent("_"+d.BaseType) + "::" + domain + "[]", true
 }
 
 // baseSchema is the schema of col's PGType: BaseTypeSchema, which differs
@@ -588,6 +753,7 @@ func (s *stmt) coerceList(col *introspect.Column, v any) any {
 }
 
 func (s *stmt) coerceSlice(col *introspect.Column, list []any) []any {
+	s.checkBytea(col, list)
 	return coerceInputSlice(s.c.Built, col, list)
 }
 
@@ -625,18 +791,17 @@ func (s *stmt) valueExpr(col *introspect.Column, v any) string {
 		}
 		return expr
 	}
-	if col.IsArray && v != nil {
-		if cast, ok := domainArrayCast(s.c.Built, col); ok {
-			return s.param(s.coerce(col, v)) + cast
-		}
-		if cast, ok := s.contribArrayCast(col); ok {
-			return s.param(s.coerce(col, v)) + cast
-		}
-		if cast, ok := enumArrayCast(s.c.Built, col); ok {
-			return s.param(s.coerce(col, v)) + cast
-		}
+	return s.columnParam(col, v)
+}
+
+// columnParam renders an input value as one coerced parameter, cast when it
+// is a list the driver cannot encode for the array type itself (see
+// arrayCast).
+func (s *stmt) columnParam(col *introspect.Column, v any) string {
+	if col == nil || !col.IsArray || v == nil {
+		return s.param(s.coerce(col, v))
 	}
-	return s.param(s.coerce(col, v))
+	return s.castList(s.coerce(col, v), s.arrayCast(col))
 }
 
 // compositeParam renders a composite (or composite-array) input value as a

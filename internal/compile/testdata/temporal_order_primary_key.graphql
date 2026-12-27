@@ -1,0 +1,4 @@
+# PRIMARY_KEY_DESC orders by every column of a composite key.
+{
+  allRoomBookings(first: 2, orderBy: [PRIMARY_KEY_DESC]) { nodes { roomId } }
+}

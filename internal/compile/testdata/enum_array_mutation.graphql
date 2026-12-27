@@ -1,0 +1,6 @@
+# Enum names in a list map to their labels and travel as text[].
+mutation {
+  createUser(input: {user: {email: "a@example.com", moods: [HAPPY, SAD]}}) {
+    user { moods }
+  }
+}

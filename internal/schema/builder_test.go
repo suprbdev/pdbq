@@ -60,6 +60,23 @@ func TestDefaultSchema(t *testing.T) {
 	}
 }
 
+// TestKeyOrderValues checks the values every orderBy enum starts with, and
+// that a table without a primary key only gets NATURAL.
+func TestKeyOrderValues(t *testing.T) {
+	cat := testutil.FixtureCatalog()
+	cat.Table("public", "posts").PrimaryKey = nil
+	built, err := schema.New(cat, inflect.Default, schema.Options{FilterIndexedOnly: true}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if block := sdlType(built.SDL, "enum UsersOrderBy"); !strings.Contains(block, "{\n  NATURAL\n  PRIMARY_KEY_ASC\n  PRIMARY_KEY_DESC\n  ID_ASC\n") {
+		t.Errorf("UsersOrderBy: %s", block)
+	}
+	if block := sdlType(built.SDL, "enum PostsOrderBy"); !strings.Contains(block, "  NATURAL\n") || strings.Contains(block, "PRIMARY_KEY") {
+		t.Errorf("PostsOrderBy without a primary key: %s", block)
+	}
+}
+
 // TestTableBackedEnum covers the @enum table conversion surface: the
 // referencing column is typed as the generated enum everywhere (output,
 // filter, create/update inputs), value descriptions render, and no table

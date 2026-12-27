@@ -1,0 +1,8 @@
+# distinctFrom and notDistinctFrom count NULL as an ordinary value; not: negates
+# them exactly. json columns compare as jsonb, arrays take listParam's casts.
+{
+  distinct: allUsers(filter: {email: {distinctFrom: "a@example.com"}, mood: {distinctFrom: HAPPY}}) { nodes { id } }
+  notDistinct: allUsers(filter: {email: {notDistinctFrom: "a@example.com"}, tags: {notDistinctFrom: ["admin"]}}) { nodes { id } }
+  negated: allUsers(filter: {not: {mood: {notDistinctFrom: HAPPY}}}) { nodes { id } }
+  ignoredNull: allUsers(filter: {mood: {distinctFrom: null}}) { nodes { id } }
+}

@@ -274,8 +274,7 @@ statement, whatever the payload selects (the call runs when only
 `nodeId`, which is the keyset cursor of every ordering of that table's
 connections (`allPosts(orderBy: [TITLE_DESC], after: <cursor>)` continues
 after the row). `orderBy` is accepted for compatibility with PostGraphile
-clients and does not change the cursor; pdbq's orderBy enums have no
-`PRIMARY_KEY_ASC` value, so the argument has no default.
+clients and does not change the cursor; the argument has no default.
 
 ## What the payload sees
 

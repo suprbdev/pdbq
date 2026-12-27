@@ -83,19 +83,22 @@ func filterOps(gqlType string, pgType string, isArray bool) []filterOp {
 	if isArray {
 		return []filterOp{
 			{"equalTo", "[" + gqlType + "!]"}, {"notEqualTo", "[" + gqlType + "!]"},
+			{"distinctFrom", "[" + gqlType + "!]"}, {"notDistinctFrom", "[" + gqlType + "!]"},
 			{"contains", "[" + gqlType + "!]"}, {"containedBy", "[" + gqlType + "!]"},
 			{"overlaps", "[" + gqlType + "!]"}, {"isNull", "Boolean"},
 		}
 	}
 	if pgType == "jsonb" || pgType == "json" {
 		return []filterOp{
-			{"equalTo", "JSON"}, {"contains", "JSON"}, {"containedBy", "JSON"},
+			{"equalTo", "JSON"}, {"distinctFrom", "JSON"}, {"notDistinctFrom", "JSON"},
+			{"contains", "JSON"}, {"containedBy", "JSON"},
 			{"containsKey", "String"}, {"isNull", "Boolean"},
 			{"pathExists", "String"}, {"pathMatch", "String"},
 		}
 	}
 	base := []filterOp{
 		{"equalTo", gqlType}, {"notEqualTo", gqlType},
+		{"distinctFrom", gqlType}, {"notDistinctFrom", gqlType},
 		{"in", "[" + gqlType + "!]"}, {"notIn", "[" + gqlType + "!]"},
 		{"isNull", "Boolean"},
 		{"lessThan", gqlType}, {"lessThanOrEqualTo", gqlType},
@@ -118,7 +121,7 @@ func filterOps(gqlType string, pgType string, isArray bool) []filterOp {
 // plugin.
 func contribFilterOps(ci contribtype.Column) []filterOp {
 	t, list := ci.Input, "["+ci.Input+"!]"
-	eq := []filterOp{{"equalTo", t}, {"notEqualTo", t}}
+	eq := []filterOp{{"equalTo", t}, {"notEqualTo", t}, {"distinctFrom", t}, {"notDistinctFrom", t}}
 	in := []filterOp{{"in", list}, {"notIn", list}}
 	isNull := []filterOp{{"isNull", "Boolean"}}
 	cmp := []filterOp{
@@ -134,13 +137,17 @@ func contribFilterOps(ci contribtype.Column) []filterOp {
 	case contribtype.Ltree, contribtype.Inet:
 		out = append(append(append(eq, in...), isNull...), cmp...)
 	case contribtype.LtreeArray, contribtype.Multirange:
-		out = append([]filterOp{{"equalTo", list}, {"notEqualTo", list}}, isNull...)
+		out = append([]filterOp{
+			{"equalTo", list}, {"notEqualTo", list},
+			{"distinctFrom", list}, {"notDistinctFrom", list},
+		}, isNull...)
 	case contribtype.Range:
 		out = append(append(eq, isNull...), cmp...)
 	case contribtype.Interval:
 		if ci.Array {
 			return []filterOp{
 				{"equalTo", list}, {"notEqualTo", list},
+				{"distinctFrom", list}, {"notDistinctFrom", list},
 				{"contains", list}, {"containedBy", list},
 				{"overlaps", list}, {"isNull", "Boolean"},
 			}

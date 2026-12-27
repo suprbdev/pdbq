@@ -205,6 +205,15 @@ func buildConnections(t testing.TB) *schema.Built {
 	return built
 }
 
+// buildJSONColumn compiles the fixture catalog with users.settings as an
+// allowlisted json column, for the json_* goldens.
+func buildJSONColumn(t testing.TB) *schema.Built {
+	t.Helper()
+	cat := testutil.FixtureCatalog()
+	cat.Table("public", "users").Column("settings").PGType = "json"
+	return buildCatalogAllowing(t, cat, map[string][]string{"public.users": {"settings"}}, nil)
+}
+
 // buildOmit compiles the fixture catalog through the smart_comments plugin
 // with users.full_name tagged @omit update, for the omit_* goldens.
 func buildOmit(t testing.TB) *schema.Built {
@@ -346,8 +355,8 @@ func functionFixtures() []*introspect.Function {
 // against the catalog extended with temporalTables, through the
 // advanced_filters and nested_mutations plugins (nested_* ones too), contrib_*
 // against the contrib fixture catalog with the contrib plugin, aggregates_*
-// against buildAggregates, connections_* against buildConnections, omit_* against
-// buildOmit, nestedrow_* against buildNestedRows, compositerel* against
+// against buildAggregates, connections_* against buildConnections, json_* against
+// buildJSONColumn, omit_* against buildOmit, nestedrow_* against buildNestedRows, compositerel* against
 // buildCompositeRel, singlerel_* against buildSingleRelations and
 // lists_* and nodeid_* against buildOptInFields, both through their plugins.
 func TestGolden(t *testing.T) {
@@ -358,6 +367,7 @@ func TestGolden(t *testing.T) {
 	contribBuilt := buildContrib(t)
 	intervalBuilt := buildInterval(t)
 	omitBuilt := buildOmit(t)
+	jsonBuilt := buildJSONColumn(t)
 	computedSpatialBuilt := buildComputedSpatial(t)
 	connectionsBuilt := buildConnections(t)
 	nestedRowsBuilt := buildNestedRows(t)
@@ -392,6 +402,9 @@ func TestGolden(t *testing.T) {
 		}
 		if strings.HasPrefix(name, "connections_") {
 			built = connectionsBuilt
+		}
+		if strings.HasPrefix(name, "json_") {
+			built = jsonBuilt
 		}
 		if strings.HasPrefix(name, "omit_") {
 			built = omitBuilt

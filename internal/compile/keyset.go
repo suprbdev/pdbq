@@ -165,6 +165,25 @@ func (s *stmt) anchorVals(t *introspect.Table, terms []orderTerm, keys []any) ([
 	return vals, nil
 }
 
+// termContrib resolves the contrib mapping of the value a term sorts by, whose
+// operators the cursor comparison must use: the column, the computed column's
+// result or the related table's column. Other terms sort by built-in types.
+func (s *stmt) termContrib(t *introspect.Table, term orderTerm) contribtype.Column {
+	var c *introspect.Column
+	switch {
+	case term.plain():
+		c = t.Column(term.col)
+	case term.fn != nil:
+		c = s.fnReturnColumn(term.fn)
+	case term.rel != nil && term.rel.Aggregate == nil:
+		c = term.rel.Table.Column(term.rel.Column)
+	}
+	if c == nil {
+		return contribtype.Column{}
+	}
+	return s.contrib(c)
+}
+
 // keysetPredicate renders the lexicographic "strictly after the anchor row"
 // comparison against the anchor value expressions from anchorVals (parallel
 // to terms); flip selects the "strictly before" form. NULL ordering matches
@@ -186,9 +205,7 @@ func (s *stmt) keysetPredicate(alias string, vals []string, terms []orderTerm, t
 	uniform := len(terms) > 0
 	for i, term := range terms {
 		cols[i] = s.orderExprSQL(t, term, alias)
-		if term.plain() {
-			cis[i] = s.contrib(t.Column(term.col))
-		}
+		cis[i] = s.termContrib(t, term)
 		if !term.plain() || orderTermNullable(t, term) || term.desc != terms[0].desc ||
 			cis[i].Compare("<") != "<" || cis[i].Compare(">") != ">" {
 			uniform = false

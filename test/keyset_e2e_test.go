@@ -43,6 +43,11 @@ func TestKeysetPaging(t *testing.T) {
 		{"GRP_ASC, SCORE_DESC", "grp, score DESC NULLS LAST, id"},
 		{"GRP_DESC, SCORE_ASC, NAME_DESC", "grp DESC, score, name DESC, id"},
 		{"SCORE_ASC, GRP_DESC", "score, grp DESC, id"},
+		{"NATURAL", "id"},
+		{"PRIMARY_KEY_ASC", "id"},
+		{"PRIMARY_KEY_DESC", "id DESC"},
+		{"SCORE_DESC, PRIMARY_KEY_DESC", "score DESC NULLS LAST, id DESC"},
+		{"NATURAL, NAME_DESC", "name DESC, id"},
 	} {
 		t.Run(tc.order, func(t *testing.T) {
 			want := queryIDs(t, conn, `SELECT id FROM ks_items ORDER BY `+tc.sql)
@@ -55,6 +60,30 @@ func TestKeysetPaging(t *testing.T) {
 				t.Errorf("backward walk diverged:\nwant %v\ngot  %v", want, backward)
 			}
 		})
+	}
+}
+
+// TestKeysetPagingCompositeKey walks a table with a two-column primary key
+// under the PRIMARY_KEY orderings, which cover both columns.
+func TestKeysetPagingCompositeKey(t *testing.T) {
+	conn := testConn(t)
+	execAll(t, conn,
+		`CREATE TABLE ks_pairs (grp integer, id integer, PRIMARY KEY (grp, id))`,
+		`INSERT INTO ks_pairs SELECT i % 3, i FROM generate_series(1, 23) AS i`,
+	)
+	t.Cleanup(func() { _, _ = conn.Exec(context.Background(), `DROP TABLE ks_pairs`) })
+	hs := testServer(t, nil)
+
+	for _, tc := range []struct{ order, sql string }{
+		{"PRIMARY_KEY_ASC", "grp, id"},
+		{"PRIMARY_KEY_DESC", "grp DESC, id DESC"},
+	} {
+		want := queryIDs(t, conn, `SELECT id FROM ks_pairs ORDER BY `+tc.sql)
+		for _, backward := range []bool{false, true} {
+			if got := ksWalk(t, hs.URL, "allKsPairs", tc.order, backward); !slices.Equal(got, want) {
+				t.Errorf("%s, backward %v:\nwant %v\ngot  %v", tc.order, backward, want, got)
+			}
+		}
 	}
 }
 
