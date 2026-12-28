@@ -12,6 +12,8 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-28
+
 ### Fixed
 
 - **`equalTo`, `notEqualTo`, `in`, `notIn`, `distinctFrom`, `notDistinctFrom` and
