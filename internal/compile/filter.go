@@ -190,10 +190,10 @@ func (s *stmt) conditionCond(t *introspect.Table, condType string, v any, alias 
 			continue
 		}
 		operand := s.valueExpr
-		if col.PGType == "_json" {
-			operand = s.listParam
+		if col.PGType == "_json" || comparesAsText(col, equality) {
+			operand = s.equalityOperand
 		}
-		conds = append(conds, s.comparable(col, ref)+" "+s.contrib(col).Operator("=")+" "+operand(col, m[key]))
+		conds = append(conds, s.comparable(col, ref, equality)+" "+s.contrib(col).Operator("=")+" "+operand(col, m[key]))
 	}
 	return strings.Join(conds, " AND "), nil
 }
@@ -374,6 +374,13 @@ func (s *stmt) oneOp(col *introspect.Column, ref, op string, val any) (string, e
 	if op == "distinctFrom" || op == "notDistinctFrom" {
 		return s.distinctOp(col, ref, op, val)
 	}
+	if positive, ok := negations[op]; ok && noUnequalTypes[col.PGType] {
+		cond, err := s.oneOp(col, ref, positive, val)
+		if err != nil {
+			return "", err
+		}
+		return "NOT (" + cond + ")", nil
+	}
 	// Spatial columns have their own operator vocabulary; the scalar
 	// comparisons below are meaningless (and mostly rejected) for PostGIS
 	// types, so they never reach a geometry column.
@@ -392,8 +399,18 @@ func (s *stmt) oneOp(col *introspect.Column, ref, op string, val any) (string, e
 			return sql, err
 		}
 	}
-	if op != "isNull" {
-		ref = s.comparable(col, ref)
+	column := ref
+	switch op {
+	case "isNull":
+	case "lessThan", "lessThanOrEqualTo", "greaterThan", "greaterThanOrEqualTo":
+		ref = s.comparable(col, ref, ordering)
+	case "like", "startsWith", "endsWith", "includes", "likeInsensitive", "startsWithInsensitive",
+		"endsWithInsensitive", "includesInsensitive", "equalToInsensitive":
+		if !likeTypes[col.PGType] {
+			ref += "::text"
+		}
+	default:
+		ref = s.comparable(col, ref, equality)
 	}
 	switch op {
 	case "equalTo":
@@ -410,13 +427,13 @@ func (s *stmt) oneOp(col *introspect.Column, ref, op string, val any) (string, e
 		}
 		return ref + " IS NOT NULL", nil
 	case "lessThan":
-		return ref + " < " + s.param(s.coerce(col, val)), nil
+		return ref + " < " + s.comparisonOperand(col, val, ordering), nil
 	case "lessThanOrEqualTo":
-		return ref + " <= " + s.param(s.coerce(col, val)), nil
+		return ref + " <= " + s.comparisonOperand(col, val, ordering), nil
 	case "greaterThan":
-		return ref + " > " + s.param(s.coerce(col, val)), nil
+		return ref + " > " + s.comparisonOperand(col, val, ordering), nil
 	case "greaterThanOrEqualTo":
-		return ref + " >= " + s.param(s.coerce(col, val)), nil
+		return ref + " >= " + s.comparisonOperand(col, val, ordering), nil
 	case "like":
 		return ref + " LIKE " + s.param(val), nil
 	case "likeInsensitive":
@@ -461,31 +478,92 @@ func (s *stmt) oneOp(col *introspect.Column, ref, op string, val any) (string, e
 		return ref + " @@ " + s.param(val) + "::jsonpath", nil
 	}
 	if _, ok := ci.Op(op); ok {
-		return s.vocabOp(ci, ref, op, val)
+		return s.vocabOp(ci, column, op, val)
 	}
 	return "", errUser("unknown filter operator %q", op)
 }
 
-// equalityOperand renders the operand of equalTo and notEqualTo as a
-// parameter expression: a list with the casts of listParam for an array
-// column, a single value otherwise.
-func (s *stmt) equalityOperand(col *introspect.Column, val any) string {
+// comparison is what a value is compared for, which decides whether its type
+// has a usable operator; see textTypes.
+type comparison int
+
+const (
+	// equality is equalTo, in, contains and the like, and condition.
+	equality comparison = iota
+	// ordering is lessThan and the like.
+	ordering
+	// sorting is orderBy, its cursors and distinctOn.
+	sorting
+)
+
+// textTypes are the built-in types (json aside) that PostgreSQL cannot sort,
+// which are sorted by their text form. The fields say whether they are also
+// compared by it: for equality, where PostgreSQL has no = or one that compares
+// sizes (the area of a box or circle, the number of points of a path), and for
+// ordering, where it has no <. Arrays always are, since comparing them takes
+// the element type's sort order.
+var textTypes = map[string]struct{ equality, ordering bool }{
+	"xml": {true, true}, "point": {true, true}, "polygon": {true, true}, "jsonpath": {true, true},
+	"refcursor": {true, true}, "pg_snapshot": {true, true}, "txid_snapshot": {true, true},
+	"box": {equality: true}, "circle": {equality: true}, "path": {equality: true}, "lseg": {},
+	"line": {ordering: true}, "aclitem": {ordering: true}, "cid": {ordering: true}, "xid": {ordering: true},
+}
+
+// noUnequalTypes are the built-in types with an = but no <> operator, whose
+// negations are written as NOT over the operator they negate.
+var noUnequalTypes = map[string]bool{"line": true, "aclitem": true, "cid": true}
+
+// negations maps the operators that use <> to those they negate.
+var negations = map[string]string{"notEqualTo": "equalTo", "notIn": "in"}
+
+// likeTypes are the types the text operators apply to as they are. Values of
+// any other type are matched by their text form.
+var likeTypes = map[string]bool{
+	"text": true, "varchar": true, "bpchar": true, "name": true, "char": true, "bytea": true,
+}
+
+// comparesAsText reports whether values of col's type are compared by their
+// text form for c; see textTypes.
+func comparesAsText(col *introspect.Column, c comparison) bool {
+	elem := strings.TrimPrefix(col.PGType, "_")
+	t, ok := textTypes[elem]
+	if !ok || baseSchema(col) != "pg_catalog" {
+		return false
+	}
+	return c == sorting || elem != col.PGType || c == equality && t.equality || c == ordering && t.ordering
+}
+
+// comparisonOperand renders the operand of an equality or ordering operator as
+// a parameter expression: a list with the casts of listParam for an array
+// column, a single value otherwise. The operand of a type compared by its text
+// form is read as the type first, so that its spelling does not matter.
+func (s *stmt) comparisonOperand(col *introspect.Column, val any, c comparison) string {
 	if col.IsArray {
 		return s.listParam(col, val)
+	}
+	if comparesAsText(col, c) {
+		return s.param(val) + `::text::"pg_catalog".` + quoteIdent(col.PGType) + "::text"
 	}
 	return s.param(s.coerce(col, val))
 }
 
-// comparable renders ref, a value of col's type, for comparing and sorting.
-// json is cast to jsonb because it has no equality, ordering, containment or
-// jsonpath operators, and a domain over an enum to the enum because enum
-// operators do not accept the domain. Arrays are cast alike.
-func (s *stmt) comparable(col *introspect.Column, ref string) string {
+// equalityOperand is comparisonOperand for equality.
+func (s *stmt) equalityOperand(col *introspect.Column, val any) string {
+	return s.comparisonOperand(col, val, equality)
+}
+
+// comparable renders ref, a value of col's type, for the comparison c. json is
+// cast to jsonb because it has no equality, ordering, containment or jsonpath
+// operators, a domain over an enum to the enum because enum operators do not
+// accept the domain, and textTypes to text. Arrays are cast alike.
+func (s *stmt) comparable(col *introspect.Column, ref string, c comparison) string {
 	base := strings.TrimPrefix(col.PGType, "_")
 	typ := ""
 	switch {
 	case base == "json":
 		typ = "jsonb"
+	case comparesAsText(col, c):
+		typ = "text"
 	case col.Domain != "" && s.c.Built.Catalog.Enum(baseSchema(col), base) != nil:
 		typ = quoteIdent(baseSchema(col)) + "." + quoteIdent(base)
 	default:
@@ -497,12 +575,12 @@ func (s *stmt) comparable(col *introspect.Column, ref string) string {
 	return ref + "::" + typ
 }
 
-// comparableColumn renders the named column of the row of t at alias for
-// comparing and sorting; see comparable.
-func (s *stmt) comparableColumn(t *introspect.Table, name, alias string) string {
+// sortColumn renders the named column of the row of t at alias for sorting;
+// see comparable.
+func (s *stmt) sortColumn(t *introspect.Table, name, alias string) string {
 	ref := alias + "." + quoteIdent(name)
 	if c := t.Column(name); c != nil {
-		return s.comparable(c, ref)
+		return s.comparable(c, ref, sorting)
 	}
 	return ref
 }
@@ -612,12 +690,15 @@ func coerceInput(built *schema.Built, col *introspect.Column, v any) any {
 // text[] and cast to the enum array type in SQL: PostgreSQL would otherwise
 // describe the parameter with the enum-array OID, for which pgx has no encode
 // plan for a Go slice (scalar enum params work because strings fall back to
-// the text format). json[] operands are jsonb[], which comparable casts the
-// column to.
+// the text format). The operands of a type that comparable casts are cast
+// alike.
 func (s *stmt) listParam(col *introspect.Column, val any) string {
-	cast := "::jsonb[]"
-	if col.PGType != "_json" {
-		cast = s.arrayCast(col)
+	cast := s.arrayCast(col)
+	switch {
+	case col.PGType == "_json":
+		cast = "::jsonb[]"
+	case comparesAsText(col, equality):
+		cast = `::text[]::"pg_catalog".` + quoteIdent(strings.TrimPrefix(col.PGType, "_")) + "[]::text[]"
 	}
 	return s.castList(s.coerceList(col, val), cast)
 }

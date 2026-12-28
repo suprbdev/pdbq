@@ -704,9 +704,9 @@ func (s *stmt) orderExprSQL(t *introspect.Table, term orderTerm, alias string) s
 		return s.relationOrderSQL(term, alias)
 	}
 	if term.fn != nil {
-		return s.comparable(s.fnReturnColumn(term.fn), computedCallSQL(term.fn, t, alias))
+		return s.comparable(s.fnReturnColumn(term.fn), computedCallSQL(term.fn, t, alias), sorting)
 	}
-	return s.comparableColumn(t, term.col, alias)
+	return s.sortColumn(t, term.col, alias)
 }
 
 // relationOrderSQL renders the correlated scalar subquery for a relational
@@ -728,7 +728,7 @@ func (s *stmt) relationOrderSQL(term orderTerm, alias string) string {
 	} else {
 		join = s.fkJoinSQL(rel.FK, sub, alias, false)
 	}
-	expr, limit := s.comparableColumn(rel.Table, rel.Column, sub), ""
+	expr, limit := s.sortColumn(rel.Table, rel.Column, sub), ""
 	if rel.Aggregate != nil {
 		expr = s.aggregateExpr(rel.Aggregate, sub)
 	} else if rel.Single {

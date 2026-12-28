@@ -663,7 +663,7 @@ func (s *stmt) scanPage(p pageScan, f *ast.Field, conds func() (string, error)) 
 	if len(p.distinct) > 0 {
 		refs := make([]string, len(p.distinct))
 		for i, c := range p.distinct {
-			refs[i] = s.comparableColumn(p.src.table, c, alias)
+			refs[i] = s.sortColumn(p.src.table, c, alias)
 		}
 		distinct = "DISTINCT ON (" + strings.Join(refs, ", ") + ") "
 	}
@@ -941,7 +941,7 @@ func (s *stmt) connectionJSON(src rowSource, f *ast.Field, extraCond string, dep
 			// keeps, so count over a DISTINCT subquery instead.
 			refs := make([]string, len(dcols))
 			for i, c := range dcols {
-				refs[i] = s.comparableColumn(t, c, countAlias)
+				refs[i] = s.sortColumn(t, c, countAlias)
 			}
 			countSQL = fmt.Sprintf("(SELECT count(*) FROM (SELECT DISTINCT %s FROM %s AS %s%s) AS %s)",
 				strings.Join(refs, ", "), s.from(src, countAlias), countAlias, countWhere, s.alias("c"))

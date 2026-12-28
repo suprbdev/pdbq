@@ -12,6 +12,23 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`equalTo`, `notEqualTo`, `in`, `notIn`, `distinctFrom`, `notDistinctFrom` and
+  `condition` on `box`, `circle` and `path` columns compare the values.** They
+  compared areas or numbers of points, as PostgreSQL's `=` does, and so matched
+  different shapes of the same size. `lessThan` and the like still compare sizes.
+- Every filter operator but `isNull`, `condition`, `orderBy` and `distinctOn`
+  failed on `xml`, `point`, `polygon`, `jsonpath`, `refcursor`, `pg_snapshot` and
+  `txid_snapshot` columns and arrays of them. They now compare by their text
+  form.
+- `orderBy` and `distinctOn` failed on `box`, `circle`, `path`, `lseg`, `line`,
+  `xid`, `cid` and `aclitem` columns, as did comparisons of arrays of the
+  geometric ones. They now sort by their text form.
+- `notEqualTo` and `notIn` failed on `line`, `cid` and `aclitem` columns.
+- Text operators (`like`, `startsWith`, …) failed on `macaddr`, `bit` and other
+  columns typed as `String` that are not text. They now match the text form.
+
 ## [1.11.0] - 2026-12-27
 
 ### Added

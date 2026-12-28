@@ -47,6 +47,18 @@ var typeCases = []typeCase{
 	{"vbits", "varbit", "001", "010", `"001"`, ""},
 	{"raw", "json", `{"k":1}`, `{"k":2}`, `{k: 1}`, ""},
 	{"doc", "jsonb", `{"k":1}`, `{"k":2}`, `{k: 1}`, ""},
+	{"mark", "xml", "<a/>", "<b/>", `"<a/>"`, ""},
+	{"pos", "point", "(1,2)", "(3,4)", `" ( 1.0, 2 ) "`, ""},
+	{"area", "polygon", "((0,0),(1,1),(1,0))", "((0,0),(2,2),(2,0))", `"(0,0),(1,1),(1,0)"`, ""},
+	{"rect", "box", "(1,1),(0,0)", "(3,3),(0,0)", `"(0,0),(1,1)"`, ""},
+	{"ring", "circle", "<(0,0),1>", "<(0,0),2>", `"((0, 0), 1)"`, ""},
+	{"seg", "lseg", "[(0,0),(1,1)]", "[(0,0),(2,2)]", `"((0,0),(1,1))"`, ""},
+	{"route", "path", "((0,0),(1,1))", "((0,0),(2,2),(3,3))", `"((0, 0), (1, 1))"`, ""},
+	{"lin", "line", "{1,2,3}", "{1,2,4}", `"{1, 2, 3}"`, ""},
+	{"trx", "xid", "10", "20", `"10"`, ""},
+	{"jpath", "jsonpath", `$."a"`, `$."b"`, `"$.a"`, ""},
+	{"curs", "refcursor", "a", "b", `"a"`, ""},
+	{"snap", "pg_snapshot", "10:20:", "20:30:", `"10:20:"`, ""},
 	{"span", "int4range", "[1,3)", "[2,5)", `{start: {value: 1, inclusive: true}, end: {value: 3, inclusive: false}}`, `"[1,3)"`},
 	{"mood", "types_e2e.mood", "happy", "very sad", `HAPPY`, ""},
 	{"dom_text", "types_e2e.dom_text", "a", "b", `"a"`, ""},
@@ -55,6 +67,7 @@ var typeCases = []typeCase{
 	{"dom_bin", "types_e2e.dom_bin", `\x61ff`, `\x62ff`, `"Yf8="`, ""},
 	{"dom_mood", "types_e2e.dom_mood", "happy", "very sad", `HAPPY`, ""},
 	{"dom_raw", "types_e2e.dom_raw", `{"k":1}`, `{"k":2}`, `{k: 1}`, ""},
+	{"dom_pos", "types_e2e.dom_pos", "(1,2)", "(3,4)", `"(1, 2)"`, ""},
 	{"dom_doc", "types_e2e.dom_doc", `{"k":1}`, `{"k":2}`, `{k: 1}`, ""},
 	{"ci", `"` + typesExtSchema + `".citext`, "a", "B", `"A"`, ""},
 	{"attrs", `"` + typesExtSchema + `".hstore`, "k=>1", "k=>2", `{k: "1"}`, `"\"k\"=>\"1\""`},
@@ -118,6 +131,7 @@ func setupTypes(t *testing.T) (url string, cases []typeCase) {
 		`CREATE DOMAIN types_e2e.dom_bin AS bytea`,
 		`CREATE DOMAIN types_e2e.dom_mood AS types_e2e.mood`,
 		`CREATE DOMAIN types_e2e.dom_raw AS json`,
+		`CREATE DOMAIN types_e2e.dom_pos AS point`,
 		`CREATE DOMAIN types_e2e.dom_doc AS jsonb`,
 		`CREATE TABLE types_e2e.items (id int PRIMARY KEY, `+strings.Join(defs, ", ")+`)`,
 		`CREATE TABLE types_e2e.kids (id int PRIMARY KEY, item_id int REFERENCES types_e2e.items, `+strings.Join(defs, ", ")+`)`,
@@ -194,6 +208,13 @@ func TestEveryType(t *testing.T) {
 					ids("allItems", `filter: {`+field+`: {`+op.name+`: `+op.operand+`}}`, op.want...)
 				}
 			}
+			if slices.Contains(operators[field], "likeInsensitive") {
+				ids("allItems", `filter: {`+field+`: {like: "%", startsWith: "", endsWith: "", includes: ""}}`, 1, 2)
+				if !strings.HasSuffix(c.typ, "bytea") && !strings.HasSuffix(c.typ, "dom_bin") {
+					ids("allItems", `filter: {`+field+`: {likeInsensitive: "%", startsWithInsensitive: "", endsWithInsensitive: "", includesInsensitive: ""}}`, 1, 2)
+					ids("allItems", `filter: {`+field+`: {equalToInsensitive: "no such value"}}`)
+				}
+			}
 			ids("allItems", `condition: {`+field+`: `+c.literal+`}`, 2)
 			ids("allItems", `orderBy: [`+value+`_ASC]`, 2, 1, 3)
 			ids("allItems", `orderBy: [`+value+`_DESC]`, 1, 2, 3)
@@ -225,11 +246,64 @@ func TestEveryType(t *testing.T) {
 		})
 	}
 
-	for _, filter := range []string{`{cash: {in: [1.5]}}`, `{cashArr: {equalTo: [1.5]}}`, `{domCashArr: {contains: [1.5]}}`} {
+	for _, filter := range []string{
+		`{cash: {in: [1.5]}}`, `{cashArr: {equalTo: [1.5]}}`, `{domCashArr: {contains: [1.5]}}`,
+		`{mark: {like: "<a%", startsWith: "<", endsWith: "/>", includes: "a", includesInsensitive: "A", equalToInsensitive: "<A/>"}}`,
+		`{pos: {startsWith: "(1,", in: ["(9,9)", "(1, 2)"]}}`,
+		`{mac: {startsWith: "08:00", endsWithInsensitive: ":03", equalToInsensitive: "08:00:2B:01:02:03"}}`,
+		`{bits: {like: "0%1", includes: "00"}}`,
+		`{rect: {startsWith: "(1,1)"}}`,
+	} {
 		res := post(t, url, `{ allItems(filter: `+filter+`) { nodes { id } } }`, nil)
 		requireNoErrors(t, res)
 		if got := docIDs(t, res.Data["allItems"]); !slices.Equal(got, []int{2}) {
 			t.Errorf("%s = %v", filter, got)
+		}
+	}
+}
+
+// TestGeometricComparison checks that equality on box, circle and path
+// compares the values, where PostgreSQL's = compares their size, and that the
+// ordering operators keep comparing sizes.
+func TestGeometricComparison(t *testing.T) {
+	conn := testConn(t)
+	execAll(t, conn,
+		`DROP SCHEMA IF EXISTS geom_e2e CASCADE`,
+		`CREATE SCHEMA geom_e2e`,
+		`CREATE TABLE geom_e2e.shapes (id int PRIMARY KEY, b box, c circle, p path, bs box[])`,
+		`INSERT INTO geom_e2e.shapes VALUES
+			(1, '(1,4),(0,0)', '<(0,0),2>', '((0,0),(1,1))', ARRAY['(1,4),(0,0)'::box]),
+			(2, '(7,7),(5,5)', '<(9,9),2>', '((5,5),(6,6))', ARRAY['(7,7),(5,5)'::box]),
+			(3, '(10,10),(0,0)', '<(0,0),5>', '((0,0),(1,1),(2,2))', ARRAY['(10,10),(0,0)'::box])`,
+	)
+	t.Cleanup(func() { _, _ = conn.Exec(context.Background(), `DROP SCHEMA IF EXISTS geom_e2e CASCADE`) })
+	url := testServer(t, func(c *config.Config) {
+		c.Schema.Schemas = []string{"geom_e2e"}
+		c.Filters.IndexedOnly = false
+	}).URL
+	for _, tc := range []struct {
+		args string
+		want []int
+	}{
+		{`filter: {b: {equalTo: "(0,0),(1,4)"}}`, []int{1}},
+		{`filter: {b: {notEqualTo: "(0,0),(1,4)"}}`, []int{2, 3}},
+		{`filter: {b: {in: ["(5,5),(7,7)", "(0,0),(9,9)"]}}`, []int{2}},
+		{`filter: {b: {notIn: ["(5,5),(7,7)"]}}`, []int{1, 3}},
+		{`filter: {b: {distinctFrom: "(0,0),(1,4)"}}`, []int{2, 3}},
+		{`filter: {bs: {contains: ["(0,0),(1,4)"]}}`, []int{1}},
+		{`filter: {c: {equalTo: "<(9,9),2>"}}`, []int{2}},
+		{`filter: {p: {equalTo: "((5,5),(6,6))"}}`, []int{2}},
+		{`condition: {b: "(0,0),(1,4)", c: "<(0,0),2>", p: "((0,0),(1,1))"}`, []int{1}},
+		{`filter: {b: {lessThan: "(0,0),(5,5)"}}`, []int{1, 2}},
+		{`filter: {b: {greaterThanOrEqualTo: "(0,0),(2,2)"}}`, []int{1, 2, 3}},
+		{`filter: {c: {greaterThan: "<(50,50),3>"}}`, []int{3}},
+		{`distinctOn: [B]`, []int{1, 2, 3}},
+	} {
+		res := post(t, url, `{ allShapes(`+tc.args+`) { nodes { id } } }`, nil)
+		if len(res.Errors) > 0 {
+			t.Errorf("%s: %v", tc.args, res.Errors)
+		} else if got := slices.Sorted(slices.Values(docIDs(t, res.Data["allShapes"]))); !slices.Equal(got, tc.want) {
+			t.Errorf("%s = %v, want %v", tc.args, got, tc.want)
 		}
 	}
 }
