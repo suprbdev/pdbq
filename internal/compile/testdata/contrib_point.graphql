@@ -1,0 +1,9 @@
+# point has no equality operator: it compares by its text form, with the operand
+# read as a point first. The earthdistance threshold keeps the point itself.
+{
+  allLocations(
+    filter: {here: {equalTo: "(1, 2)", in: ["(1, 2)"], earthDistanceMilesLessThan: {lat: 1, lon: 2, distance: 5}, isNull: false}}
+    condition: {here: "(1, 2)"}
+    orderBy: [HERE_ASC]
+  ) { nodes { id } }
+}

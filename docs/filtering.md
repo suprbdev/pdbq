@@ -74,6 +74,17 @@ string, e.g. `{settings: {pathMatch: "$.theme == \"dark\""}}`.
 filter only when it is on the cast expression, e.g.
 `USING gin ((settings::jsonb))`.
 
+PostgreSQL has no equality operator for `xml`, `point`, `polygon`, `jsonpath`,
+`refcursor` and `pg_snapshot` either, and its `=` on `box`, `circle` and `path`
+compares their size. These columns compare by their text form. The operand is
+read as the type first, so `"(1, 2)"` finds the point that PostgreSQL writes
+`(1,2)`. They and `lseg`, `line` and `xid` also sort by their text form.
+`lessThan` and the like compare the area of a `box` or `circle`, the length of an
+`lseg` and the number of points of a `path`, as in PostgreSQL.
+
+The text operators match the text form of any other type typed as `String`
+(`macaddr`, `bit`, `point`, …) as PostgreSQL writes it.
+
 Note that these two operators execute a **caller-supplied jsonpath
 expression** against the column's data. The value is a bind parameter (no SQL
 injection), but an expensive path — e.g. `like_regex` with a pathological
