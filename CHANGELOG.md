@@ -12,6 +12,13 @@ becomes the release notes of the next tag.
 
 ## [Unreleased]
 
+### Added
+
+- `groupedAggregates` groups dates and timestamps by calendar periods:
+  `<COLUMN>_TRUNCATED_TO_WEEK`, `_MONTH`, `_QUARTER` and `_YEAR`, now for `date`
+  columns too, `<COLUMN>_DAY_OF_WEEK` (`1` for Monday to `7` for Sunday) and
+  `<COLUMN>_HOUR_OF_DAY`. See [Dates and times](docs/aggregates.md#dates-and-times).
+
 ## [1.11.1] - 2026-12-28
 
 ### Fixed

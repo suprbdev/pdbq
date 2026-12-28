@@ -128,22 +128,112 @@ func TestSchemaSurface(t *testing.T) {
 	requireSDL(t, sdl, []string{"enum UserGroupBy {\n  MOOD\n  SETTINGS\n  TAGS\n  MOODS\n}"}, nil)
 }
 
-func TestTimestampDerivatives(t *testing.T) {
-	b := schema.New(testutil.FixtureCatalog(), inflect.Default, schema.Options{
-		FilterIndexedOnly: true,
-		AllowColumns:      map[string][]string{"public.users": {"created_at"}},
+// visitsCatalog is the fixture catalog plus public.visits, whose columns have
+// the types groupBy derives values from (and some it does not).
+func visitsCatalog() *introspect.Catalog {
+	col := func(pos int, name, typ string) *introspect.Column {
+		return &introspect.Column{Name: name, Position: pos, PGType: typ, TypeSchema: "pg_catalog"}
+	}
+	cat := testutil.FixtureCatalog()
+	days := col(6, "days", "_date")
+	days.IsArray = true
+	cat.Tables = append(cat.Tables, &introspect.Table{
+		Schema: "public", Name: "visits", Kind: introspect.RelTable,
+		Columns: []*introspect.Column{
+			col(1, "id", "int4"), col(2, "visited_on", "date"), col(3, "local_at", "timestamp"), col(4, "seen_at", "timestamptz"),
+			col(5, "opens", "time"), days, col(7, "ref_on", "date"), col(8, "visited_on_day_of_week", "int4"),
+		},
+		PrimaryKey: &introspect.Constraint{Name: "visits_pkey", Columns: []string{"id"}},
+		Uniques:    []*introspect.Constraint{{Name: "visits_ref_on_key", Columns: []string{"ref_on"}}},
+		Indexes:    []*introspect.Index{{Name: "visits_pkey", Columns: []string{"id"}, Unique: true, Method: "btree"}},
 	})
-	if err := aggregates.New(enabledSettings(), false).TransformSchema(context.Background(), b); err != nil {
+	return cat
+}
+
+// buildVisits builds cat with the smart_comments and aggregates plugins and
+// the columns of public.visits in allow orderable.
+func buildVisits(t *testing.T, cat *introspect.Catalog, allow ...string) *schema.Built {
+	t.Helper()
+	reg := plugin.NewRegistry(smartcomments.New(), aggregates.New(enabledSettings(), false))
+	if err := reg.TransformCatalog(context.Background(), nil, cat); err != nil {
+		t.Fatal(err)
+	}
+	b := schema.New(cat, reg.Inflector(nil), schema.Options{FilterIndexedOnly: true, AllowColumns: map[string][]string{"public.visits": allow}})
+	if err := reg.TransformSchema(context.Background(), nil, b); err != nil {
 		t.Fatal(err)
 	}
 	built, err := b.Build()
 	if err != nil {
 		t.Fatal(err)
 	}
-	requireSDL(t, built.SDL, []string{"CREATED_AT\n  CREATED_AT_TRUNCATED_TO_HOUR\n  CREATED_AT_TRUNCATED_TO_DAY"}, nil)
-	if gb := built.GroupBy["UserGroupBy"]["CREATED_AT_TRUNCATED_TO_DAY"]; gb == nil || gb.SQL == nil || gb.SQL("x") != "date_trunc('day', x)" {
-		t.Errorf("missing day-truncation binding: %+v", gb)
+	return built
+}
+
+// TestCalendarDerivatives checks the groupBy values derived from each date
+// and timestamp type, their SQL and the type of their keys.
+func TestCalendarDerivatives(t *testing.T) {
+	built := buildVisits(t, visitsCatalog(), "visited_on", "local_at", "seen_at", "opens", "days", "ref_on")
+	const weekday = "  \"\"\"The day of the week, from 1 (Monday) to 7 (Sunday).\"\"\"\n"
+	stamp := func(base string) string {
+		return "  " + base + "\n  " + base + "_TRUNCATED_TO_HOUR\n  " + base + "_TRUNCATED_TO_DAY\n  " + base + "_TRUNCATED_TO_WEEK\n  " +
+			base + "_TRUNCATED_TO_MONTH\n  " + base + "_TRUNCATED_TO_QUARTER\n  " + base + "_TRUNCATED_TO_YEAR\n" +
+			weekday + "  " + base + "_DAY_OF_WEEK\n  \"\"\"The hour of the day, from 0 to 23.\"\"\"\n  " + base + "_HOUR_OF_DAY\n"
 	}
+	requireSDL(t, built.SDL, []string{
+		"enum VisitGroupBy {\n  VISITED_ON\n  VISITED_ON_TRUNCATED_TO_WEEK\n  VISITED_ON_TRUNCATED_TO_MONTH\n" +
+			"  VISITED_ON_TRUNCATED_TO_QUARTER\n  VISITED_ON_TRUNCATED_TO_YEAR\n" + weekday + "  VISITED_ON_DAY_OF_WEEK\n" +
+			stamp("LOCAL_AT") + stamp("SEEN_AT") + "  OPENS\n  DAYS\n}",
+	}, nil)
+	for name, want := range map[string]struct{ sql, typ string }{
+		"VISITED_ON":                      {"", "date"},
+		"VISITED_ON_TRUNCATED_TO_WEEK":    {"date_trunc('week', x::timestamp)::date", "date"},
+		"VISITED_ON_TRUNCATED_TO_MONTH":   {"date_trunc('month', x::timestamp)::date", "date"},
+		"VISITED_ON_TRUNCATED_TO_QUARTER": {"date_trunc('quarter', x::timestamp)::date", "date"},
+		"VISITED_ON_TRUNCATED_TO_YEAR":    {"date_trunc('year', x::timestamp)::date", "date"},
+		"VISITED_ON_DAY_OF_WEEK":          {"extract(isodow FROM x)::int", "int4"},
+		"LOCAL_AT_TRUNCATED_TO_HOUR":      {"date_trunc('hour', x)", "timestamp"},
+		"LOCAL_AT_TRUNCATED_TO_WEEK":      {"date_trunc('week', x)", "timestamp"},
+		"LOCAL_AT_HOUR_OF_DAY":            {"extract(hour FROM x)::int", "int4"},
+		"SEEN_AT_TRUNCATED_TO_DAY":        {"date_trunc('day', x)", "timestamptz"},
+		"SEEN_AT_TRUNCATED_TO_YEAR":       {"date_trunc('year', x)", "timestamptz"},
+		"SEEN_AT_DAY_OF_WEEK":             {"extract(isodow FROM x)::int", "int4"},
+	} {
+		gb := built.GroupBy["VisitGroupBy"][name]
+		if gb == nil {
+			t.Errorf("%s: no binding", name)
+			continue
+		}
+		sql := ""
+		if gb.SQL != nil {
+			sql = gb.SQL("x")
+		}
+		if typ := gb.ResultColumn().PGType; sql != want.sql || typ != want.typ {
+			t.Errorf("%s = %q of type %s, want %q of type %s", name, sql, typ, want.sql, want.typ)
+		}
+	}
+}
+
+// TestCalendarDerivativePolicies checks that the derived values follow their
+// column: they are gone with it (filters.indexed_only, @omit order, @behavior
+// -groupBy), take its @name, and lose to a column value of the same name.
+func TestCalendarDerivativePolicies(t *testing.T) {
+	cat := visitsCatalog()
+	visits := cat.Table("public", "visits")
+	visits.Column("local_at").Comment = "@behavior -groupBy"
+	visits.Column("seen_at").Comment = "@omit order"
+	built := buildVisits(t, cat, "visited_on", "local_at", "seen_at", "visited_on_day_of_week")
+	requireSDL(t, built.SDL, []string{
+		"enum VisitGroupBy {\n  VISITED_ON\n  VISITED_ON_TRUNCATED_TO_WEEK\n  VISITED_ON_TRUNCATED_TO_MONTH\n" +
+			"  VISITED_ON_TRUNCATED_TO_QUARTER\n  VISITED_ON_TRUNCATED_TO_YEAR\n  VISITED_ON_DAY_OF_WEEK\n}",
+	}, nil)
+	if gb := built.GroupBy["VisitGroupBy"]["VISITED_ON_DAY_OF_WEEK"]; gb == nil || gb.SQL != nil {
+		t.Error("the visited_on_day_of_week column must keep its value over the derived one")
+	}
+
+	cat = visitsCatalog()
+	cat.Table("public", "visits").Column("visited_on").Comment = "@name begins"
+	requireSDL(t, buildVisits(t, cat, "visited_on").SDL, []string{"  BEGINS_TRUNCATED_TO_MONTH\n"}, []string{"VISITED_ON"})
+	requireSDL(t, buildVisits(t, visitsCatalog()).SDL, []string{"type VisitAggregates {"}, []string{"VisitGroupBy"})
 }
 
 func TestSettings(t *testing.T) {
@@ -278,7 +368,9 @@ func TestColumnPolicies(t *testing.T) {
 		"input PostHavingSumInput {\n  id: HavingBigIntFilter\n}",
 		"input PostDistinctCountAggregateFilter {\n  id: BigIntFilter\n  title: BigIntFilter",
 		"fee: BigFloat!",
-		"enum UserGroupBy {\n  MOOD\n  SETTINGS\n  TAGS\n  CREATED_AT\n  CREATED_AT_TRUNCATED_TO_HOUR\n  MOODS\n  FEE\n  CREATED_AT_TRUNCATED_TO_DAY\n}",
+		"enum UserGroupBy {\n  MOOD\n  SETTINGS\n  TAGS\n  CREATED_AT\n  CREATED_AT_TRUNCATED_TO_HOUR\n  CREATED_AT_TRUNCATED_TO_WEEK\n  CREATED_AT_TRUNCATED_TO_MONTH\n  CREATED_AT_TRUNCATED_TO_QUARTER\n  CREATED_AT_TRUNCATED_TO_YEAR\n" +
+			"  \"\"\"The day of the week, from 1 (Monday) to 7 (Sunday).\"\"\"\n  CREATED_AT_DAY_OF_WEEK\n" +
+			"  \"\"\"The hour of the day, from 0 to 23.\"\"\"\n  CREATED_AT_HOUR_OF_DAY\n  MOODS\n  FEE\n  CREATED_AT_TRUNCATED_TO_DAY\n}",
 	}, []string{
 		"POSTS_BY_AUTHOR_ID__DISTINCT_COUNT_TITLE", "USER_BY_AUTHOR_ID__TITLE_ASC",
 		"Distinct count of doc",

@@ -11,8 +11,9 @@
 //   - grouped aggregates: groupedAggregates(groupBy: [<TYPE>_GROUP_BY!]!,
 //     having: <Type>HavingInput) returns one <Type>Aggregates object per
 //     group, its keys field holding the stringified group keys. Group-by
-//     values are the table's orderable, non-unique columns, plus
-//     _TRUNCATED_TO_HOUR / _TRUNCATED_TO_DAY derivatives of timestamps.
+//     values are the table's orderable, non-unique columns, plus the
+//     _TRUNCATED_TO_HOUR to _TRUNCATED_TO_YEAR, _DAY_OF_WEEK and _HOUR_OF_DAY
+//     derivatives of dates and timestamps.
 //   - relational aggregate ordering: <REL>__COUNT_ASC/_DESC and
 //     <REL>__<SPEC>_<COLUMN>_ASC/_DESC orderBy values sort a table by
 //     aggregates over a reverse relation (POSTS_BY_AUTHOR_ID__SUM_ID_DESC).
@@ -42,7 +43,6 @@ package aggregates
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -428,8 +428,8 @@ func filterColumns(b *schema.Builder, t *introspect.Table) map[*introspect.Colum
 
 // addGroupByEnum creates <Type>GroupBy from the table's plain orderBy values
 // (so filters.indexed_only and @omit order apply), skipping single-column
-// unique keys, whose groups would hold one row each. Timestamp derivatives
-// whose name a column value already takes are skipped.
+// unique keys, whose groups would hold one row each. Date and timestamp
+// derivatives whose name a column value already takes are skipped.
 func (r *build) addGroupByEnum(t *introspect.Table, s *surface) string {
 	b := r.b
 	name := s.typeName + "GroupBy"
@@ -438,7 +438,7 @@ func (r *build) addGroupByEnum(t *introspect.Table, s *surface) string {
 	}
 	en := &schema.Enum{Name: name, Description: "Grouping methods for `" + s.typeName + "` for usage during aggregation."}
 	taken := map[string]bool{}
-	var stamps []orderColumn
+	var cols []orderColumn
 	for _, oc := range orderColumns(b, t) {
 		c := oc.col
 		if s.cols[c] == "" || singleUnique(t, c.Name) || !r.equality(c) || taken[oc.base] {
@@ -449,19 +449,16 @@ func (r *build) addGroupByEnum(t *introspect.Table, s *surface) string {
 		}
 		taken[oc.base] = true
 		en.Values = append(en.Values, schema.EnumValue{Name: oc.base, GroupBy: &schema.GroupBy{Column: c}})
-		if !c.IsArray && (c.PGType == "timestamp" || c.PGType == "timestamptz") {
-			stamps = append(stamps, oc)
-		}
+		cols = append(cols, oc)
 	}
 	var derived []schema.EnumValue
-	for _, oc := range stamps {
-		for _, unit := range []string{"hour", "day"} {
-			vname := oc.base + "_TRUNCATED_TO_" + strings.ToUpper(unit)
-			if taken[vname] {
-				continue
+	for _, oc := range cols {
+		for _, d := range derivatives {
+			vname := oc.base + d.suffix
+			if gb := d.bind(oc.col); gb != nil && !taken[vname] {
+				taken[vname] = true
+				derived = append(derived, schema.EnumValue{Name: vname, Description: d.desc, GroupBy: gb})
 			}
-			taken[vname] = true
-			derived = append(derived, schema.EnumValue{Name: vname, GroupBy: &schema.GroupBy{Column: oc.col, SQL: dateTrunc(unit)}})
 		}
 	}
 	if len(en.Values) == 0 {
@@ -754,8 +751,4 @@ func warn(b *schema.Builder, msg string, t *introspect.Table, name string) {
 		logger = slog.Default()
 	}
 	logger.Warn(msg, "table", t.Schema+"."+t.Name, "name", name)
-}
-
-func dateTrunc(unit string) func(string) string {
-	return func(ref string) string { return fmt.Sprintf("date_trunc('%s', %s)", unit, ref) }
 }

@@ -144,6 +144,12 @@ func filterHarness(f testing.TB) (func(t testing.TB, email, tag string, n int) [
 		) {
 			groupedAggregates(groupBy: [CREATED_AT_TRUNCATED_TO_DAY], having: {max: {createdAt: {greaterThan: $d}}}) { keys }
 		}
+		allVisits(filter: {id: {greaterThan: $n}}) {
+			groupedAggregates(
+				groupBy: [VISITED_ON_TRUNCATED_TO_MONTH, SEEN_AT_TRUNCATED_TO_WEEK, VISITED_ON_DAY_OF_WEEK, LOCAL_AT_HOUR_OF_DAY]
+				having: {min: {visitedOn: {lessThan: $d}}, distinctCount: {id: {greaterThan: $big}}}
+			) { keys count }
+		}
 	}`
 	const fuzzyQuery = `query ($e: String!, $n: Int!, $len: Int, $b: Boolean!) {
 		allDocuments(

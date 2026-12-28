@@ -52,10 +52,10 @@ func (s *stmt) groupedAggregates(rows connRows) (string, error) {
 		if gb.SQL != nil {
 			expr = gb.SQL(expr)
 		}
-		key := "__k" + strconv.Itoa(i+1)
+		key, result := "__k"+strconv.Itoa(i+1), gb.ResultColumn()
 		exprs[i] = expr
-		keys[i] = s.groupKeyText(expr, gb.Column)
-		if !s.identicalIfEqual(gb.Column) {
+		keys[i] = s.groupKeyText(expr, result)
+		if !s.identicalIfEqual(result) {
 			keys[i] = "min((" + keys[i] + `) COLLATE "C")`
 		}
 		cols[i] = expr + " AS " + key
