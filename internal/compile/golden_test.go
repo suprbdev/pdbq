@@ -141,11 +141,14 @@ func buildCatalogAllowing(t testing.TB, cat *introspect.Catalog, allow map[strin
 // buildAggregates compiles the fixture catalog with the advanced_filters,
 // postgis and aggregates (enabled) plugins applied; users.created_at is
 // allowed as an orderable column so its timestamp group-by derivatives exist.
+// The catalog gains public.visits, a table of date and timestamp columns.
 func buildAggregates(t testing.TB) *schema.Built {
 	t.Helper()
-	b := schema.New(testutil.FixtureCatalog(), inflect.Default, schema.Options{
+	cat := testutil.FixtureCatalog()
+	cat.Tables = append(cat.Tables, visitsTable())
+	b := schema.New(cat, inflect.Default, schema.Options{
 		FilterIndexedOnly: true,
-		AllowColumns:      map[string][]string{"public.users": {"created_at"}},
+		AllowColumns:      map[string][]string{"public.users": {"created_at"}, "public.visits": {"visited_on", "local_at", "seen_at"}},
 	})
 	reg := plugin.NewRegistry(advancedfilters.New(advancedfilters.DefaultSettings()), postgisplugin.New(postgisplugin.DefaultSettings()),
 		aggregates.New(aggregates.Settings{Enabled: true, Grouped: true, Order: true, Filters: true, Spatial: true, SpatialUnionCollect: true, ScanCost: 10}, false))
@@ -157,6 +160,23 @@ func buildAggregates(t testing.TB) *schema.Built {
 		t.Fatalf("build schema: %v", err)
 	}
 	return built
+}
+
+// visitsTable is public.visits (id, visited_on date, local_at timestamp,
+// seen_at timestamptz).
+func visitsTable() *introspect.Table {
+	return &introspect.Table{
+		Schema: "public", Name: "visits", Kind: introspect.RelTable,
+		Privileges: introspect.Privileges{Select: true},
+		Columns: []*introspect.Column{
+			{Name: "id", Position: 1, PGType: "int4", TypeSchema: "pg_catalog", NotNull: true},
+			{Name: "visited_on", Position: 2, PGType: "date", TypeSchema: "pg_catalog"},
+			{Name: "local_at", Position: 3, PGType: "timestamp", TypeSchema: "pg_catalog"},
+			{Name: "seen_at", Position: 4, PGType: "timestamptz", TypeSchema: "pg_catalog"},
+		},
+		PrimaryKey: &introspect.Constraint{Name: "visits_pkey", Columns: []string{"id"}},
+		Indexes:    []*introspect.Index{{Name: "visits_pkey", Columns: []string{"id"}, Unique: true, Method: "btree"}},
+	}
 }
 
 // buildComputedSpatial compiles the fixture catalog plus the computed columns

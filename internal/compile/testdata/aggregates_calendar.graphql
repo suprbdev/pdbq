@@ -1,0 +1,9 @@
+{
+  allVisits(filter: {id: {greaterThan: 1}}) {
+    byWeek: groupedAggregates(groupBy: [VISITED_ON_TRUNCATED_TO_WEEK]) { keys count }
+    byMonth: groupedAggregates(groupBy: [LOCAL_AT_TRUNCATED_TO_MONTH, VISITED_ON]) { keys }
+    byQuarter: groupedAggregates(groupBy: [SEEN_AT_TRUNCATED_TO_QUARTER, SEEN_AT_TRUNCATED_TO_YEAR], having: {max: {seenAt: {greaterThan: "2026-01-01"}}}) { keys }
+    byWeekday: groupedAggregates(groupBy: [VISITED_ON_DAY_OF_WEEK, SEEN_AT_DAY_OF_WEEK]) { keys count }
+    byHour: groupedAggregates(groupBy: [LOCAL_AT_HOUR_OF_DAY, SEEN_AT_HOUR_OF_DAY]) { keys count }
+  }
+}

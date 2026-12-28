@@ -350,6 +350,12 @@ func TestCostAggregates(t *testing.T) {
 			t.Errorf("cost(%s) = %d, want %d", tc.query, got, tc.want)
 		}
 	}
+	cat := testutil.FixtureCatalog()
+	users := cat.Table("public", "users")
+	users.Indexes = append(users.Indexes, &introspect.Index{Name: "users_created_at_idx", Columns: []string{"created_at"}, Method: "btree"})
+	if got := aggregateCostFor(t, cat, false, `{ allUsers(first: 1) { groupedAggregates(groupBy: [CREATED_AT_TRUNCATED_TO_MONTH, CREATED_AT_DAY_OF_WEEK]) { keys } } }`); got != 112 {
+		t.Errorf("cost of grouping by derivatives = %d, want 112", got)
+	}
 }
 
 // TestCostScoreFields pins score fields at the cost of a column: one per

@@ -127,7 +127,8 @@ Differences:
   `limits.max_cost`), so you do not need a complexity-limit plugin.
 - Aggregates are the `@graphile/pg-aggregates` shapes, **opt-in** with
   `aggregates.enabled: true` or the `@aggregates` tag
-  ([aggregates.md](aggregates.md)).
+  ([aggregates.md](aggregates.md)). The `_TRUNCATED_TO_WEEK`, `_MONTH` and
+  `_YEAR` groupings that its README adds with a plugin are built in.
 
 ## Mutations
 

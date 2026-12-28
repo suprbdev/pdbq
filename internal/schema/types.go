@@ -291,8 +291,21 @@ type GroupBy struct {
 	// Column is the grouped column.
 	Column *introspect.Column
 	// SQL wraps the column reference in a derivative (date_trunc for the
-	// _TRUNCATED_TO_HOUR/_DAY values); nil groups by the column itself.
+	// _TRUNCATED_TO_* values, extract for _DAY_OF_WEEK and _HOUR_OF_DAY); nil
+	// groups by the column itself.
 	SQL func(ref string) string
+	// ResultType is the pg_catalog type name of a derivative whose type is not
+	// the column's; empty otherwise.
+	ResultType string
+}
+
+// ResultColumn describes the group key as a column, the shape the compiler's
+// value encoding works with.
+func (g *GroupBy) ResultColumn() *introspect.Column {
+	if g.ResultType == "" {
+		return g.Column
+	}
+	return &introspect.Column{Name: g.Column.Name, PGType: g.ResultType, TypeSchema: "pg_catalog"}
 }
 
 // Field is one field on an object type.

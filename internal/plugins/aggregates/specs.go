@@ -192,3 +192,55 @@ func extentSQL(ref string, c *introspect.Column) string {
 func hasBtree(c *introspect.Column) bool {
 	return btreeTypes[strings.TrimPrefix(c.PGType, "_")]
 }
+
+// derivative is a groupBy value computed from a date or timestamp column.
+type derivative struct {
+	// suffix follows the column's own value in the derivative's name.
+	suffix string
+	// desc describes the value in the schema where the name leaves the keys'
+	// numbering open.
+	desc string
+	// dates marks derivatives of date columns too; the others need a time of
+	// day.
+	dates bool
+	// result is the type of the keys, "" for the column's own type.
+	result string
+	// sql renders the derivative of a reference to column c.
+	sql func(ref string, c *introspect.Column) string
+}
+
+// derivatives lists the groupBy derivatives in schema order: the start of the
+// period a value falls in, then parts of the date and time.
+var derivatives = []derivative{
+	{suffix: "_TRUNCATED_TO_HOUR", sql: dateTrunc("hour")},
+	{suffix: "_TRUNCATED_TO_DAY", sql: dateTrunc("day")},
+	{suffix: "_TRUNCATED_TO_WEEK", dates: true, sql: dateTrunc("week")},
+	{suffix: "_TRUNCATED_TO_MONTH", dates: true, sql: dateTrunc("month")},
+	{suffix: "_TRUNCATED_TO_QUARTER", dates: true, sql: dateTrunc("quarter")},
+	{suffix: "_TRUNCATED_TO_YEAR", dates: true, sql: dateTrunc("year")},
+	{suffix: "_DAY_OF_WEEK", desc: "The day of the week, from 1 (Monday) to 7 (Sunday).",
+		dates: true, result: "int4", sql: wrap("extract(isodow FROM ", ")::int")},
+	{suffix: "_HOUR_OF_DAY", desc: "The hour of the day, from 0 to 23.",
+		result: "int4", sql: wrap("extract(hour FROM ", ")::int")},
+}
+
+// bind returns the grouping by d over c, or nil when d does not apply.
+func (d derivative) bind(c *introspect.Column) *schema.GroupBy {
+	applies := c.PGType == "timestamp" || c.PGType == "timestamptz" || c.PGType == "date" && d.dates
+	if c.IsArray || !applies {
+		return nil
+	}
+	return &schema.GroupBy{Column: c, SQL: func(ref string) string { return d.sql(ref, c) }, ResultType: d.result}
+}
+
+// dateTrunc truncates to the start of unit. date_trunc has no variant for
+// date, which PostgreSQL would convert to a timestamptz in the session time
+// zone: a date goes through timestamp and back instead.
+func dateTrunc(unit string) func(string, *introspect.Column) string {
+	return func(ref string, c *introspect.Column) string {
+		if c.PGType == "date" {
+			return "date_trunc('" + unit + "', " + ref + "::timestamp)::date"
+		}
+		return "date_trunc('" + unit + "', " + ref + ")"
+	}
+}

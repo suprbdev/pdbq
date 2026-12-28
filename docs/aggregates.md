@@ -85,6 +85,7 @@ Compared with pg-aggregates, `count` is an addition, and `min`/`max` also cover
 dates and timestamps. `count` exists on the aggregates object only, not in
 `having` or in relation filters; compare `distinctCount` of the primary key
 there, which costs the same. A group type whose table has no suitable column is left out.
+`groupBy` has more [date and time values](#dates-and-times) than upstream's hour and day.
 
 ## Spatial aggregates
 
@@ -145,6 +146,10 @@ values as strings (`null` outside grouped aggregates), in `groupBy` order:
       keys            # ["2026-11-23T00:00:00+00:00"]
       sum { balance }
     }
+    byWeekday: groupedAggregates(groupBy: [CREATED_AT_DAY_OF_WEEK]) {
+      keys            # ["1"] (Monday) to ["7"] (Sunday)
+      count
+    }
   }
 }
 ```
@@ -154,8 +159,8 @@ values as strings (`null` outside grouped aggregates), in `groupBy` order:
   the `orderBy` enum, so `filters.indexed_only` and `@omit order` apply. A
   column that alone is a primary or unique key is left out, because each of
   its groups would hold one row.
-- `timestamp`/`timestamptz` columns also get `<COLUMN>_TRUNCATED_TO_HOUR` and
-  `<COLUMN>_TRUNCATED_TO_DAY` (`date_trunc` in the session time zone).
+- `date`, `timestamp` and `timestamptz` columns also get the values under
+  [Dates and times](#dates-and-times).
 - Keys render like the column's own output, then as a string: ISO timestamps,
   enum values by their GraphQL name, numbers as text. `json`/`jsonb` values
   and arrays render as JSON text (`{"theme": "dark"}`), so a JSON `null` or
@@ -166,6 +171,35 @@ values as strings (`null` outside grouped aggregates), in `groupBy` order:
   is the same on every run.
 - Groups come back ordered by their keys. At most `limits.max_page_size` groups
   are returned.
+
+### Dates and times
+
+A groupable date or timestamp column has further values next to its own. They
+group by the period a value falls in, or by a part of it:
+
+| Value | Applies to | Key |
+|---|---|---|
+| `<COLUMN>_TRUNCATED_TO_HOUR`, `<COLUMN>_TRUNCATED_TO_DAY` | `timestamp`, `timestamptz` | the start of the hour or day |
+| `<COLUMN>_TRUNCATED_TO_WEEK`, `<COLUMN>_TRUNCATED_TO_MONTH`, `<COLUMN>_TRUNCATED_TO_QUARTER`, `<COLUMN>_TRUNCATED_TO_YEAR` | `date`, `timestamp`, `timestamptz` | the first day of the period; weeks start on Monday |
+| `<COLUMN>_DAY_OF_WEEK` | `date`, `timestamp`, `timestamptz` | `1` (Monday) to `7` (Sunday), as in ISO 8601 |
+| `<COLUMN>_HOUR_OF_DAY` | `timestamp`, `timestamptz` | `0` to `23` |
+
+- A truncated key has the type of its column: `2026-11-01` for a `date`,
+  `2026-11-01T00:00:00` for a `timestamp`, `2026-11-01T00:00:00+00:00` for a
+  `timestamptz`.
+- `timestamptz` columns are read in the session time zone, so the same row can
+  fall into another day, month or hour under another zone. That zone is the
+  server's default unless the database, the login role or the connection
+  string (`?timezone=Europe/Paris`) sets one, and
+  [`request_settings`](rls.md#request-settings) can set it per request.
+  `date` and `timestamp` columns do not depend on it.
+- Groups come back in calendar order; days of the week and hours sort as
+  numbers. A period without rows has no group.
+- Values combine like columns, for example
+  `[CREATED_AT_TRUNCATED_TO_YEAR, CREATED_AT_DAY_OF_WEEK]`.
+- `infinity` stays `infinity` when truncated. It has no day of the week or hour,
+  so its key is `null` there.
+- A column whose own value has one of these names keeps it.
 
 ### Having
 

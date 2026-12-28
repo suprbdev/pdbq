@@ -123,7 +123,7 @@ func TestScaleSDLStable(t *testing.T) {
 		{"random-indexed", false, true, false, false, "91e94c8b95eafdacff57ada5de7eb3dc128bb163f1a9da6107b51e0484c7c51a"},
 		{"random-all", false, false, false, false, "81e2d0f04f87d5bc18f49dad3766c8ce6901866eebeb75d7e9d717487635f48a"},
 		{"hub-all", true, false, false, false, "db139524158f143161986f1893e74ee50132e6a69b915e41987320e3b1fe6c70"},
-		{"hub-aggregates", true, true, true, false, "e00a1ed11940108eea3d2d099a9b2644c4ad64ab0fbf56c68d719d2969996bd5"},
+		{"hub-aggregates", true, true, true, false, "24e3cd4803259b66a87bc77aef0ef45c55f112f921d79e97a9b819cdaea5d606"},
 		{"hub-simple-names", true, false, false, true, "911df9da948155eed5c71cd11814fc90e45654296d31afcbdf46e8c7626622b1"},
 	}
 	for _, tc := range cases {
